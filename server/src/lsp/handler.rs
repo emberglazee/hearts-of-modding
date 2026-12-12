@@ -1023,6 +1023,19 @@ impl LanguageServer for Backend {
             token.cancel();
         }
         self.document_cancellation_tokens.remove(&uri);
+        // VS Code keeps the LAST publishDiagnostics payload for a closed file in
+        // the Problems panel until something publishes again — in push mode the
+        // client's close-time cleanup only handles pull-mode bookkeeping. If the
+        // backing file is gone (a branch checkout deleted it while the tab was
+        // open, and the tab is only now closing), nothing can EVER publish for
+        // this URI again: `validate_document` early-returns for closed URIs and
+        // the workspace scan no longer sees the path, so the last non-empty
+        // publish ghosts until the extension host restarts. Clear it here.
+        // Files that still exist keep their panel entries: real problems in a
+        // closed file stay visible, and the workspace scan owns those URIs.
+        if Backend::diagnostics_orphaned(&params.text_document.uri) {
+            self.clear_uri_diagnostics(&params.text_document.uri).await;
+        }
         self.documents.remove(&uri);
         self.document_asts.remove(&uri);
         self.document_locs.remove(&uri);
@@ -1088,6 +1101,11 @@ impl LanguageServer for Backend {
                                 &self.map_config_for_uri(&path_str).definitions,
                             );
                             self.scanner_data.workspace_files.remove(path_str.as_str());
+                            if !self.documents.contains_key(uri.as_str())
+                                && Backend::diagnostics_orphaned(uri)
+                            {
+                                self.clear_uri_diagnostics(uri).await;
+                            }
                         }
                     }
                 }
@@ -1098,6 +1116,18 @@ impl LanguageServer for Backend {
                         &self.map_config_for_uri(&path_str).definitions,
                     );
                     self.scanner_data.workspace_files.remove(path_str.as_str());
+                    // A deleted file whose tab is ALREADY closed has no
+                    // publisher left — validate_document only serves open URIs
+                    // and the workspace scan no longer sees the path — so its
+                    // last publish would ghost in the Problems panel until the
+                    // extension host restarts. Release that entry now. While
+                    // the tab is still open its buffer diagnostics stay (the
+                    // user sees that content; didClose clears it later).
+                    if !self.documents.contains_key(uri.as_str())
+                        && Backend::diagnostics_orphaned(uri)
+                    {
+                        self.clear_uri_diagnostics(uri).await;
+                    }
                 }
                 _ => {}
             }

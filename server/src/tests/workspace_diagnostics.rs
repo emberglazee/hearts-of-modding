@@ -40,4 +40,43 @@ mod tests {
         let current = set(&["file:///b.txt", "file:///new.txt"]);
         assert!(cleared_problem_uris(&previous, &current).is_empty());
     }
+
+    #[test]
+    fn test_orphaned_detection() {
+        // The ghost contract: a URI that nothing can ever publish for again
+        // (deleted file, closed untitled buffer) must read as orphaned so the
+        // close/delete handlers release its Problems-panel entry. URIs with a
+        // live backing (file on disk) or an unknown scheme (remote FS, where a
+        // local existence check means nothing) must NOT.
+        use crate::backend::Backend;
+        use std::str::FromStr;
+        use tower_lsp_server::ls_types::Uri;
+
+        let gone: Uri = "file:///nonexistent/hom_orphan_probe_9f3a.txt"
+            .parse()
+            .unwrap();
+        assert!(
+            Backend::diagnostics_orphaned(&gone),
+            "deleted file must read orphaned"
+        );
+
+        let untitled: Uri = "untitled:Untitled-1".parse().unwrap();
+        assert!(
+            Backend::diagnostics_orphaned(&untitled),
+            "untitled must read orphaned"
+        );
+
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let existing = Uri::from_file_path(&manifest).unwrap();
+        assert!(
+            !Backend::diagnostics_orphaned(&existing),
+            "file that exists on disk must keep its entries"
+        );
+
+        let remote = Uri::from_str("https://example.com/x.txt").unwrap();
+        assert!(
+            !Backend::diagnostics_orphaned(&remote),
+            "unknown schemes must be left alone, not guessed at"
+        );
+    }
 }

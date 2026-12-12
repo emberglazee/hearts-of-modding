@@ -790,6 +790,40 @@ impl Backend {
         }
     }
 
+    /// True when nothing can ever publish diagnostics for `uri` again: the
+    /// `file:` path behind it no longer exists, or the buffer is `untitled:`
+    /// and closed for good. VS Code keeps the LAST `publishDiagnostics`
+    /// payload for a closed file in the Problems panel until something
+    /// publishes again (push mode — the client's close-time cleanup only
+    /// covers pull mode), so a URI with no publisher left keeps a ghost entry
+    /// until the extension host restarts.
+    ///
+    /// Deliberately conservative about other schemes: a `file:` existence
+    /// check means nothing for remote filesystems, so their last publish is
+    /// kept rather than guessed at. `to_file_path()` does not validate the
+    /// scheme (ls-types documents the caller must), hence the explicit gate.
+    pub(crate) fn diagnostics_orphaned(uri: &Uri) -> bool {
+        let scheme = uri.scheme();
+        if scheme.as_str().eq_ignore_ascii_case("untitled") {
+            true
+        } else if scheme.as_str().eq_ignore_ascii_case("file") {
+            !uri.to_file_path().is_some_and(|path| path.exists())
+        } else {
+            false
+        }
+    }
+
+    /// Publish `[]` for `uri` and drop it from
+    /// [`Backend::workspace_problem_uris`], releasing the Problems-panel
+    /// entry. Callers decide WHEN it is safe (close of an orphaned URI,
+    /// deletion of a closed URI); this only does the release.
+    pub(crate) async fn clear_uri_diagnostics(&self, uri: &Uri) {
+        self.client
+            .publish_diagnostics(uri.clone(), Vec::new(), None)
+            .await;
+        self.workspace_problem_uris.remove(uri.as_str());
+    }
+
     /// Publish `[]` for every URI with outstanding workspace-scan problems and
     /// drain the set. Called when the workspace scan is toggled off, so the
     /// Problems panel doesn't keep stale entries no re-scan will ever clear.
