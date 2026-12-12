@@ -9,7 +9,9 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 ### 🩹 Fixed
 
-- **Problems from a file a branch switch deleted no longer stick in the Problems panel after you close the tab.** Before, a checkout removed a file the editor still had open, and closing that tab left its stale diagnostics listed until an extension host restart. The entry now clears once the file is gone and the tab is closed, whether the tab closed before or after the file. Closed files that still exist on disk keep their Problems entries, as before.
+- **Problems from a file a branch switch deleted no longer stick in the Problems panel after you close the tab.**
+
+- **Files a branch switch adds or edits get their Problems without being opened first.**
 
 ## [v0.34.0] - 2026-11-19
 

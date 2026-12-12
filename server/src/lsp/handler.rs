@@ -1052,6 +1052,12 @@ impl LanguageServer for Backend {
         // so we only re-validate documents that could actually be affected.
         let mut all_affected: Vec<&'static str> = Vec::new();
         let mut has_wildcard = false;
+        // Closed files created/changed by an external operation (a branch
+        // checkout, a script) whose on-disk content is validated as a batch
+        // once every event is read. Without this, a new file's diagnostics
+        // wait for a tab or an extension host restart — the mirror of the
+        // deleted-file ghost.
+        let mut closed_batch: Vec<(Uri, String)> = Vec::new();
 
         for event in params.changes {
             let uri = &event.uri;
@@ -1091,6 +1097,28 @@ impl LanguageServer for Backend {
                             self.scanner_data
                                 .workspace_files
                                 .insert(Arc::from(path_str.as_str()));
+                            // Open documents are validated from their buffers
+                            // by the re-validation pass below. Everything else
+                            // is validated here, on disk contents — but only
+                            // for the file types the workspace scan covers
+                            // (txt/yml minus the ignore filter), so the watcher
+                            // cannot start publishing for asset types the scan
+                            // deliberately leaves alone.
+                            if !self.documents.contains_key(uri.as_str()) {
+                                let path = std::path::Path::new(&path_str);
+                                let scan_target = matches!(
+                                    path.extension().and_then(|ext| ext.to_str()),
+                                    Some("txt") | Some("yml")
+                                );
+                                if scan_target
+                                    && !crate::utils::fs_util::is_path_ignored(
+                                        path,
+                                        &self.config.ignored_files_regex(),
+                                    )
+                                {
+                                    closed_batch.push((uri.clone(), content));
+                                }
+                            }
                         }
                         Err(_) => {
                             // File disappeared between the event and our
@@ -1131,6 +1159,14 @@ impl LanguageServer for Backend {
                 }
                 _ => {}
             }
+        }
+
+        // Publish diagnostics for files that appeared or changed on disk while
+        // no tab was open on them (the incremental scan covers detectors, this
+        // covers the Problems panel). Open buffers are re-validated from their
+        // live content just below.
+        if !closed_batch.is_empty() {
+            self.validate_and_publish_closed(closed_batch).await;
         }
 
         // Re-validate only the open documents whose paths intersect

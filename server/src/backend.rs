@@ -865,6 +865,68 @@ impl Backend {
         }
     }
 
+    /// Validate a batch of CLOSED files from their on-disk contents and publish
+    /// the results — the incremental half of the workspace scan. A branch
+    /// checkout creates or rewrites files while no tab points at them, and
+    /// `validate_document` serves open documents only, so without this a new
+    /// file's problems stay invisible until the user opens it, and an external
+    /// fix leaves the old Problems-panel entry stale until the next full scan.
+    ///
+    /// Mirrors `validate_workspace`: one Rayon pass on the compute pool (never
+    /// the event loop), then a paced publish phase that skips any URI that was
+    /// OPENED while the batch was computing (its buffer is the truth) and keeps
+    /// the `workspace_problem_uris` bookkeeping in sync so the next full scan
+    /// still owns the eventual clear.
+    pub(crate) async fn validate_and_publish_closed(&self, batch: Vec<(Uri, String)>) {
+        if batch.is_empty() {
+            return;
+        }
+        use rayon::prelude::*;
+        let ctx = ValidationCtx::from_backend(self);
+        let results: Vec<(Uri, Vec<Diagnostic>)> =
+            match run_in_compute_pool(&self.compute_pool, move || {
+                batch
+                    .into_par_iter()
+                    .map(|(uri, content)| {
+                        let diags = ctx.validate_content(&uri, &content, false);
+                        (uri, diags)
+                    })
+                    .collect()
+            })
+            .await
+            {
+                Ok(results) => results,
+                Err(error) => {
+                    self.client
+                        .log_message(
+                            MessageType::ERROR,
+                            format!("Watcher re-validation failed: {error}"),
+                        )
+                        .await;
+                    return;
+                }
+            };
+
+        for (i, (uri, diagnostics)) in results.into_iter().enumerate() {
+            if self.documents.contains_key(uri.as_str()) {
+                continue;
+            }
+            let empty = diagnostics.is_empty();
+            self.client
+                .publish_diagnostics(uri.clone(), diagnostics, None)
+                .await;
+            if empty {
+                self.workspace_problem_uris.remove(uri.as_str());
+            } else {
+                self.workspace_problem_uris.insert(uri.as_str().to_string());
+            }
+            // Same throttle as the scan: let VS Code drain its socket.
+            if i > 0 && i % 100 == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }
+    }
+
     pub(crate) async fn validate_document(&self, uri: Uri) {
         let content = match self.documents.get(uri.as_str()) {
             Some(c) => c.clone(),
