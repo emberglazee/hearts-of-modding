@@ -25,6 +25,13 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
   - Individual `package-lock.json` bumps:
     - `cross-spawn` v7.0.6 -> v7.1.2 (addresses: [CVE-2026-137197](https://github.com/advisories/GHSA-w3gc-668g-rf8f), [CVE-2026-137198](https://github.com/advisories/GHSA-m6qr-m48x-3xhh), [CVE-2026-137199](https://github.com/advisories/GHSA-ghv9-86vm-4v8m))
 
+- **Bumped LSP dependencies:**
+
+  - `tokio` v1.54.1 -> v1.54.2
+  - `serde` v1.0.229 -> v1.0.230
+  - `serde_json` v1.0.154 -> v1.0.157 (addresses: [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html), [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html), [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html))
+  - `sysinfo` v0.40.4 -> v0.40.5
+  - `rustc-hash` v2.1.3 -> v2.1.4
 
 ## [v0.34.0] - 2026-11-19
 
