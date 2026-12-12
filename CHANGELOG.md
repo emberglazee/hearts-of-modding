@@ -32,6 +32,7 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
   - `serde_json` v1.0.154 -> v1.0.157 (addresses: [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html), [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html), [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html))
   - `sysinfo` v0.40.4 -> v0.40.5
   - `rustc-hash` v2.1.3 -> v2.1.4
+  - `tikv-jemallocator` v0.7.0 -> v0.8.0 (bundled jemalloc 5.4.0)
 
 ## [v0.34.0] - 2026-11-19
 
