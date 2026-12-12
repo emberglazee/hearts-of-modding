@@ -831,7 +831,7 @@ dependencies = [
 [[package]]
 name = "tikv-jemalloc-sys"
 version = "0.8.0+5.4.0-1-g27ab18cd0c6e61b78bd38b900d106509f257fd72"
-source = "git+https://github.com/emberglazee/jemallocator?rev=5c4e983fc0f624df5bf4922c2aa9822e9ae8435a#5c4e983fc0f624df5bf4922c2aa9822e9ae8435a"
+source = "git+https://github.com/emberglazee/jemallocator?rev=034f0b2d99474ab040e6a72ce059ebae1438debd#034f0b2d99474ab040e6a72ce059ebae1438debd"
 dependencies = [
  "cc",
  "libc",
@@ -840,7 +840,7 @@ dependencies = [
 [[package]]
 name = "tikv-jemallocator"
 version = "0.8.0"
-source = "git+https://github.com/emberglazee/jemallocator?rev=5c4e983fc0f624df5bf4922c2aa9822e9ae8435a#5c4e983fc0f624df5bf4922c2aa9822e9ae8435a"
+source = "git+https://github.com/emberglazee/jemallocator?rev=034f0b2d99474ab040e6a72ce059ebae1438debd#034f0b2d99474ab040e6a72ce059ebae1438debd"
 dependencies = [
  "libc",
  "tikv-jemalloc-sys",

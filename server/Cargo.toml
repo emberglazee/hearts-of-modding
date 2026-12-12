@@ -35,8 +35,8 @@ tokio-util = "0.7.20"
 serde_json = "1.0.157"
 
 [patch.crates-io]
-tikv-jemalloc-sys = { git = "https://github.com/emberglazee/jemallocator", rev = "5c4e983fc0f624df5bf4922c2aa9822e9ae8435a" }
-tikv-jemallocator = { git = "https://github.com/emberglazee/jemallocator", rev = "5c4e983fc0f624df5bf4922c2aa9822e9ae8435a" }
+tikv-jemalloc-sys = { git = "https://github.com/emberglazee/jemallocator", rev = "034f0b2d99474ab040e6a72ce059ebae1438debd" }
+tikv-jemallocator = { git = "https://github.com/emberglazee/jemallocator", rev = "034f0b2d99474ab040e6a72ce059ebae1438debd" }
 
 [profile.release]
 strip = true
