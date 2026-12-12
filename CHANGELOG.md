@@ -13,6 +13,19 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Files a branch switch adds or edits get their Problems without being opened first.**
 
+### 🧹 Internal
+
+- **Bumped extension dependencies:**
+
+  - Dev dependencies:
+    - `eslint` v10.15.0 -> v10.17.0
+    - `@stylistic/eslint-plugin` v5.10.0 -> v6.1.0
+    - `typescript-eslint` v8.72.1 -> v8.75.0
+    - `globals` v17.14.0 -> v17.15.0
+  - Individual `package-lock.json` bumps:
+    - `cross-spawn` v7.0.6 -> v7.1.2 (addresses: [CVE-2026-137197](https://github.com/advisories/GHSA-w3gc-668g-rf8f), [CVE-2026-137198](https://github.com/advisories/GHSA-m6qr-m48x-3xhh), [CVE-2026-137199](https://github.com/advisories/GHSA-ghv9-86vm-4v8m))
+
+
 ## [v0.34.0] - 2026-11-19
 
 ### ✨ Added

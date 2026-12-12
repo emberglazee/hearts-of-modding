@@ -314,15 +314,15 @@
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
-		"@stylistic/eslint-plugin": "^5.10.0",
+		"@stylistic/eslint-plugin": "^6.1.0",
 		"@types/node": "16.18.126",
 		"@types/vscode": "1.82.0",
 		"@vscode/vsce": "^4.1.1",
 		"esbuild": "^0.28.2",
-		"eslint": "^10.15.0",
-		"globals": "^17.14.0",
+		"eslint": "^10.17.0",
+		"globals": "^17.15.0",
 		"jiti": "^2.7.0",
 		"typescript": "^6.0.3",
-		"typescript-eslint": "^8.72.1"
+		"typescript-eslint": "^8.75.0"
 	}
 }
