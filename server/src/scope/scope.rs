@@ -509,6 +509,12 @@ pub struct ScopeCtx<'a> {
     /// True inside a decision that carries `state_target`, where `FROM` is the
     /// target state rather than the country.
     pub state_targeted: bool,
+    /// Key of the enclosing block — the assignment whose body contains the key
+    /// being resolved. `None` at file top level. Lets a rule distinguish a
+    /// generic block key whose meaning depends on its parent: `bonus` under
+    /// `add_equipment_bonus` is an equipment-modifier container, a bare
+    /// `bonus` elsewhere is not.
+    pub parent_key: Option<&'a str>,
 }
 
 impl<'a> ScopeCtx<'a> {
@@ -531,6 +537,7 @@ impl<'a> ScopeCtx<'a> {
             unit_types: None,
             in_random_list: false,
             state_targeted: false,
+            parent_key: None,
         }
     }
 
@@ -559,6 +566,14 @@ impl<'a> ScopeCtx<'a> {
             state_targeted,
             ..self
         }
+    }
+
+    /// Attach the enclosing block key for entries INSIDE that block (see
+    /// [`ScopeCtx::parent_key`]).
+    #[must_use]
+    pub fn with_parent_key(mut self, key: &'a str) -> Self {
+        self.parent_key = Some(key);
+        self
     }
 }
 
@@ -1419,18 +1434,28 @@ impl ScopeStack {
         // 6. Modifier application blocks → ModifierBag (validation skipped).
         // Covers the plural/plural-suffixed forms (`modifiers`, `unit_modifiers`),
         // the singular containers used by ideas and characters — `modifier`,
-        // `targeted_modifier`, `research_bonus`, `equipment_bonus` — and the
-        // idea `rule` block, whose entries are declarative permissions
+        // `targeted_modifier`, `research_bonus` — and the idea `rule` block,
+        // whose entries are declarative permissions
         // (`can_guarantee_other_ideologies`) rather than scoped triggers.
         // Their entries are modifier keys and equipment/research categories, not
         // triggers: validating `armor = 0.15` as a trigger against the enclosing
         // Idea scope is a category error (modifiers have no runtime scope).
+        //
+        // The equipment-bonus containers are the same job. `equipment_bonus`
+        // (ideas) is identified by its key; its special-project and focus
+        // twin wraps the identical body one block deeper —
+        // `add_equipment_bonus = { name = … bonus = { <group> = { <stat> } } }`
+        // — and is identified through its parent, because `bonus` alone is a
+        // generic key. Both are keyed by equipment groups (archetypes plus
+        // mod-defined unit types, an open namespace) whose bodies hold
+        // equipment stats, so `armor` and `hardness` collide with Unit-scope
+        // trigger names at BOTH levels and must not be checked here.
         if lower_key == "modifiers"
             || lower_key == "modifier"
             || lower_key.ends_with("_modifiers")
             || lower_key.ends_with("_modifier")
             || lower_key == "research_bonus"
-            || lower_key == "equipment_bonus"
+            || crate::data::hoi4_data::is_equipment_bonus_container_keys(key, ctx.parent_key)
             || lower_key == "rule"
         {
             return (Scope::ModifierBag, true);

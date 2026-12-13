@@ -128,6 +128,7 @@ pub fn find_in_entry(
                         sctx.state_targeted,
                     );
                     sctx.with_flags(in_random_list, state_targeted)
+                        .with_parent_key(ass.key_text(source))
                 }
                 _ => *sctx,
             };

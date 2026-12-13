@@ -5,13 +5,15 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 | ℹ️ | If the last version here is not released yet, it's still in development. |
 |----|:-------------------------------------------------------------------------|
 
-## [v0.34.1] - 2026-12-12
+## [v0.34.1] - 2026-12-13
 
 ### 🩹 Fixed
 
 - **Problems from a file a branch switch deleted no longer stick in the Problems panel after you close the tab.**
 
 - **Files a branch switch adds or edits get their Problems without being opened first.**
+
+- **Equipment-bonus blocks no longer report their contents as Country-scope triggers.** The `bonus = { <equipment group> = { ... } }` body of `add_equipment_bonus` is keyed by equipment groups and holds equipment stats, so group and stat names that double as Unit-scope triggers (`armor`, `hardness`) were reported as scope mismatches in focus rewards and special projects. The block is now treated as a modifier bag, like the idea-side `equipment_bonus`.
 
 ### 🧹 Internal
 

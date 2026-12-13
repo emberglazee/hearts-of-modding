@@ -753,6 +753,16 @@ pub fn is_equipment_bonus_container(chain: &[String]) -> bool {
     }
 }
 
+/// [`is_equipment_bonus_container`] for callers that already hold the block
+/// key and its parent key. `parent` is the key of the enclosing block (`None`
+/// at file top level), which is what distinguishes the `bonus` block of
+/// `add_equipment_bonus` from a bare `bonus` key elsewhere.
+pub fn is_equipment_bonus_container_keys(key: &str, parent: Option<&str>) -> bool {
+    key.eq_ignore_ascii_case("equipment_bonus")
+        || (key.eq_ignore_ascii_case("bonus")
+            && parent.is_some_and(|p| p.eq_ignore_ascii_case("add_equipment_bonus")))
+}
+
 /// [`is_equipment_body`] for callers that already hold the two keys.
 pub fn is_equipment_body_keys(key: &str, parent: &str) -> bool {
     parent == "equipments" && !key.is_empty()

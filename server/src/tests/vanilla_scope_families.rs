@@ -278,6 +278,87 @@ zz_project = {
     );
 }
 
+/// `add_equipment_bonus = { name = … bonus = { <group> = { <stat> } } }` wraps
+/// the same equipment-modifier bag as the idea-side `equipment_bonus`, one
+/// block deeper. The container is keyed by equipment groups — archetypes plus
+/// mod-defined unit types, an open namespace — so `armor` there is a group
+/// name, not the Unit trigger; each group body holds equipment stats, so
+/// `hardness` is a stat, not the Unit trigger. Vanilla writes the shape in
+/// `special_projects/projects/`; Hearts of Minecraft writes it in focus
+/// rewards (`SAV.txt`), where both were measured as false HOM004s.
+#[test]
+fn add_equipment_bonus_body_is_a_modifier_bag() {
+    assert_no_mismatch(
+        SPECIAL_PROJECTS_URI,
+        r#"
+zz_project = {
+    option = {
+        iteration_output = {
+            country_effects = {
+                add_equipment_bonus = {
+                    name = zz_armor_plate
+                    bonus = {
+                        armor = {
+                            hardness = 0.1
+                            build_cost_ic = 0.05
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+"#,
+    );
+    assert_no_mismatch(
+        NATIONAL_FOCUS_URI,
+        r#"
+focus_tree = {
+    focus = {
+        id = zz_focus
+        completion_reward = {
+            add_equipment_bonus = {
+                name = zz_armor_plate
+                bonus = {
+                    armor = { hardness = 0.1 }
+                }
+            }
+        }
+    }
+}
+"#,
+    );
+}
+
+/// Positive control for the bag above: outside an equipment-bonus container
+/// the same identifiers are still rejected — `armor` and `hardness` are both
+/// Unit-scope triggers in the V2 data.
+#[test]
+fn bare_armor_and_hardness_outside_a_bonus_body_are_still_flagged() {
+    let bad = mismatched(&walk(
+        SPECIAL_PROJECTS_URI,
+        r#"
+zz_project = {
+    option = {
+        iteration_output = {
+            country_effects = {
+                armor = { hardness = 0.1 }
+            }
+        }
+    }
+}
+"#,
+    ));
+    assert!(
+        bad.iter().any(|m| m.contains("'armor'")),
+        "expected 'armor' to stay flagged outside a bonus body, got {bad:#?}"
+    );
+    assert!(
+        bad.iter().any(|m| m.contains("'hardness'")),
+        "expected 'hardness' to stay flagged outside a bonus body, got {bad:#?}"
+    );
+}
+
 /// Operation target selection runs on the candidate state.
 #[test]
 fn operation_target_selection_runs_on_the_state() {

@@ -47,6 +47,7 @@ fn find_scope_context_in_entry(
                     let (in_random_list, state_targeted) =
                         scope::child_flags(key_text, inner, &script.source, sctx.state_targeted);
                     sctx.with_flags(in_random_list, state_targeted)
+                        .with_parent_key(key_text)
                 }
                 _ => *sctx,
             };

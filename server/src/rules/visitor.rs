@@ -192,6 +192,7 @@ fn walk_entries(
                         unit_types: Some(ctx.unit_types),
                         in_random_list,
                         state_targeted,
+                        parent_key: parent.key,
                     },
                 );
 
