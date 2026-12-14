@@ -17,6 +17,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **`naval_base` now highlights like every other building in a state's `buildings = { }` block.** The name is also a fleet key in `history/units`, and that meaning took priority everywhere, so it did not match `naval_headquarters` in the same block.
 
+- **Localization files with Japanese or Russian text in square brackets no longer stop being checked.** Text such as `[未割り当て]` or `[не назначено]` could make the validator fail on that file and leave it with no diagnostics at all.
+
 ## [v0.34.1] - 2026-12-13
 
 ### 🩹 Fixed

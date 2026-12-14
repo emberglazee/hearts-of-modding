@@ -111,6 +111,31 @@ mod tests {
         );
     }
 
+    // ─── multibyte bracket content (panic regression) ───────────────────
+
+    /// Bracket content is arbitrary text. The event_target: prefix probe used
+    /// to slice at the fixed byte offset 13 (and 20), so a multi-byte char
+    /// straddling that offset panicked the validator — real vanilla files:
+    /// `localisation/japanese/keybinds_l_japanese.yml` (`[未割り当て]`) and
+    /// `localisation/russian/keybinds_l_russian.yml` (`[не назначено]`).
+    /// They must produce ordinary "unrecognized" diagnostics, never panic.
+    #[test]
+    fn test_multibyte_bracket_content_does_not_panic() {
+        for value in [
+            "[未割り当て]",            // byte 13 inside 当 (12..15)
+            "[ABCDEFGHIJKLて.X|idea]", // byte 13 inside て, dot makes it scope-like
+            "[не назначено]",          // byte 20 inside н (19..21) — global_event_target: length
+        ] {
+            let diags = validate(value);
+            assert!(
+                diags
+                    .iter()
+                    .any(|d| d.code.as_deref() == Some("invalid_loc_scope")),
+                "expected invalid_loc_scope for {value:?}, got {diags:?}"
+            );
+        }
+    }
+
     // ─── variable formatting inside bracket / nested $key$ ──────────────
 
     /// `[?var|FORMAT@]` and `$key|FORMAT@$` reach the same formatting validator

@@ -391,7 +391,16 @@ pub fn validate_loc_string(
                     lp = rest;
                 }
                 for prefix in ["event_target:", "global_event_target:"] {
-                    if lp.len() >= prefix.len() && lp[..prefix.len()].eq_ignore_ascii_case(prefix) {
+                    // Bracket content is arbitrary text, so the prefix probe
+                    // must never slice at a raw byte offset: a multi-byte char
+                    // can straddle `prefix.len()` (e.g. the Japanese
+                    // `[未割り当て]` in vanilla keybinds_l_japanese.yml, byte 13
+                    // lands inside 当). `get` returns None off a char boundary
+                    // and simply means "not this prefix".
+                    if lp
+                        .get(..prefix.len())
+                        .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+                    {
                         lp = &lp[prefix.len()..];
                         break;
                     }
