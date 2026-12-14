@@ -2143,7 +2143,12 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
     keywords.insert("division".to_string());
     keywords.insert("location".to_string());
     keywords.insert("fleet".to_string());
-    keywords.insert("naval_base".to_string());
+    // `naval_base` is deliberately NOT inserted here: the same name is a
+    // province building scanned as `EntityKind::Building`, so a global
+    // keyword would shadow the building everywhere it appears (state
+    // `buildings` blocks, `buildings_max_level`, building definitions).
+    // The OOB fleet sense is keyed on the `fleet` parent in
+    // `lsp/semantic_tokens.rs` instead.
     keywords.insert("task_force".to_string());
     keywords.insert("pride_of_the_fleet".to_string());
     keywords.insert("ship".to_string());

@@ -11,6 +11,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **A victory point that names a province outside its state is now reported for every entry, not only the last one.** It is a warning rather than a hint, and it names the state that owns the province.
 
+- **`naval_base` now highlights like every other building in a state's `buildings = { }` block.** The name is also a fleet key in `history/units`, and that meaning took priority everywhere, so it did not match `naval_headquarters` in the same block.
+
 ## [v0.34.1] - 2026-12-13
 
 ### 🩹 Fixed

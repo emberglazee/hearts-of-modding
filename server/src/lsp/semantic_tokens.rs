@@ -912,6 +912,15 @@ fn push_entry_tokens(
             let is_on_action_key = parent_key.is_some_and(|p| p.eq_ignore_ascii_case("on_actions"))
                 && key_text.to_ascii_lowercase().starts_with("on_");
 
+            // OOB fleet home port (`fleet = { naval_base = 1827 }`). The same
+            // name is a province building scanned as `EntityKind::Building`,
+            // so it stays out of the global static keyword set; the OOB sense
+            // wins only directly inside a `fleet` block, and everywhere else
+            // (state `buildings`, `buildings_max_level`, building
+            // definitions) the building entity highlights as usual.
+            let is_oob_fleet_base = key_text.eq_ignore_ascii_case("naval_base")
+                && parent_key.is_some_and(|p| p.eq_ignore_ascii_case("fleet"));
+
             // Documented parameter of the enclosing block (e.g. `days` inside
             // `add_timed_idea = { ... }`) or of a threaded param-container
             // ancestor (`ledger`/`doctrine` inside a `technology_folders`
@@ -985,7 +994,7 @@ fn push_entry_tokens(
                     length: key_len,
                     token_type: TokenType::Keyword as u32,
                 });
-            } else if is_resource_modifier || is_keyword {
+            } else if is_resource_modifier || is_keyword || is_oob_fleet_base {
                 tokens.push(RawToken {
                     line: key_line,
                     start: key_start,
@@ -2548,6 +2557,103 @@ test_trigger = {
             !abs.iter().any(|&(l, _, _, tt)| l == 2 && tt == "keyword"),
             "armor must not render as keyword inside its container: {:#?}",
             abs
+        );
+    }
+
+    /// `naval_base` is both a province building and an Order of Battle fleet
+    /// key. Inside a state's `buildings` block it must colour as the building
+    /// entity, exactly like `naval_headquarters`. The real static keyword set
+    /// is used, so the guard bites if the name is ever put back into it.
+    #[test]
+    fn test_state_building_entries_share_one_token_type() {
+        use crate::data::entity_lookup::EntityKind;
+        use crate::parser::parser;
+        use std::sync::Arc as StdArc;
+
+        let source = concat!(
+            "state = {\n",
+            "\tid = 91\n",
+            "\thistory = {\n",
+            "\t\tbuildings = {\n",
+            "\t\t\tinfrastructure = 4\n",
+            "\t\t\t1553 = {\n",
+            "\t\t\t\tnaval_base = 8\n",
+            "\t\t\t\tnaval_headquarters = 1\n",
+            "\t\t\t}\n",
+            "\t\t}\n",
+            "\t}\n",
+            "}\n",
+        );
+        let (script, _) = parser::parse_script(source);
+
+        let mut entity_names = HashMap::new();
+        entity_names.insert("naval_base".to_string(), EntityKind::Building);
+        entity_names.insert("naval_headquarters".to_string(), EntityKind::Building);
+        let ctx = SemanticTokenContext {
+            keywords: StdArc::new(crate::backend::build_static_semantic_keywords()),
+            entity_names: StdArc::new(entity_names),
+            file_categories: Vec::new(),
+            equipment_groups: StdArc::new(HashSet::new()),
+        };
+
+        let SemanticTokensResult::Tokens(t) = get_semantic_tokens(&script, &ctx) else {
+            panic!("expected Tokens result")
+        };
+        let toks = decode_script_tokens(source, &t.data);
+        let base = toks
+            .iter()
+            .find(|(l, text, _)| *l == 6 && text == "naval_base");
+        let hq = toks
+            .iter()
+            .find(|(l, text, _)| *l == 7 && text == "naval_headquarters");
+        let (Some(base), Some(hq)) = (base, hq) else {
+            panic!("expected both building keys tokenised: {:#?}", toks)
+        };
+        assert_eq!(
+            base.2, "struct",
+            "naval_base is a building entry, not a keyword: {:#?}",
+            toks
+        );
+        assert_eq!(
+            hq.2, base.2,
+            "the two building entries must agree: {:#?}",
+            toks
+        );
+    }
+
+    /// The Order of Battle form keeps its keyword colour: there `naval_base`
+    /// is a key of the `fleet` block naming its home port province, not a
+    /// building.
+    #[test]
+    fn test_oob_fleet_naval_base_stays_keyword() {
+        use crate::parser::parser;
+        use std::sync::Arc as StdArc;
+
+        let source = concat!(
+            "units = {\n",
+            "\tfleet = {\n",
+            "\t\tname = \"Alexander's Fleet\"\n",
+            "\t\tnaval_base = 1827\n",
+            "\t}\n",
+            "}\n",
+        );
+        let (script, _) = parser::parse_script(source);
+        let ctx = SemanticTokenContext {
+            keywords: StdArc::new(crate::backend::build_static_semantic_keywords()),
+            entity_names: StdArc::new(HashMap::new()),
+            file_categories: Vec::new(),
+            equipment_groups: StdArc::new(HashSet::new()),
+        };
+
+        let SemanticTokensResult::Tokens(t) = get_semantic_tokens(&script, &ctx) else {
+            panic!("expected Tokens result")
+        };
+        let toks = decode_script_tokens(source, &t.data);
+        assert!(
+            toks.iter()
+                .any(|(l, text, ty)| *l == 3 && text == "naval_base" && ty == "keyword"),
+            "naval_base under fleet must stay a keyword: {:#?}",
+            toks
         );
     }
 
