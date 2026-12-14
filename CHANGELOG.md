@@ -5,7 +5,11 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 | ℹ️ | If the last version here is not released yet, it's still in development. |
 |----|:-------------------------------------------------------------------------|
 
-## [v0.34.2] - 2026-12-14
+## [v0.35.0] - 2026-12-14
+
+### ✨ Added
+
+- **Field documentation for ideas, characters, order-of-battle units and state history.** Keys like `picture`, `portraits`, `division_names_group` and `victory_points` now highlight as documented fields of their block and describe themselves on hover; `naval_base` inside a fleet is one of those fields rather than a global keyword.
 
 ### 🩹 Fixed
 

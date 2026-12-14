@@ -41099,7 +41099,8 @@
 					"repeated": false
 				}
 			},
-			"param_container": false
+			"param_container": false,
+			"instance_scoped": true
 		},
 		"corps_commander": {
 			"name": "corps_commander",
@@ -42555,6 +42556,851 @@
 			"parameters": {},
 			"param_container": false,
 			"pushes_scope": "State"
+		},
+		"idea": {
+			"name": "idea",
+			"description": "An idea entry inside a category of an ideas file. The idea's id is mod-defined, so the body is reached through the file type and the enclosing `ideas` block rather than through its key.",
+			"file_types": [
+				"Ideas"
+			],
+			"instance_scoped": true,
+			"instance_container": "ideas",
+			"parameters": {
+				"picture": {
+					"type": "string",
+					"value_type": "sprite",
+					"description": "Sprite used as the idea's icon (GFX_ name registered in interface/*.gfx).",
+					"optional": false,
+					"repeated": false
+				},
+				"allowed": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Trigger block gating the idea; evaluated in country scope.",
+					"optional": true,
+					"repeated": false
+				},
+				"modifier": {
+					"type": "block",
+					"value_type": "modifier",
+					"description": "Modifiers the idea applies while it is active.",
+					"optional": true,
+					"repeated": false
+				},
+				"allowed_civil_war": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Trigger block that keeps the idea available during a civil war.",
+					"optional": true,
+					"repeated": false
+				},
+				"removal_cost": {
+					"type": "number",
+					"value_type": "int",
+					"description": "Political power cost to remove the idea; -1 marks it irremovable.",
+					"optional": true,
+					"repeated": false
+				},
+				"traits": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Character traits the idea grants, used by advisor ideas.",
+					"optional": true,
+					"repeated": false
+				},
+				"name": {
+					"type": "string",
+					"value_type": "localisation key",
+					"description": "Localisation key overriding the idea's display name.",
+					"optional": true,
+					"repeated": false
+				},
+				"ai_will_do": {
+					"type": "block",
+					"value_type": "block",
+					"description": "AI weight block controlling whether the AI picks or keeps the idea.",
+					"optional": true,
+					"repeated": false
+				},
+				"research_bonus": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Research bonuses the idea grants, keyed by technology category.",
+					"optional": true,
+					"repeated": false
+				},
+				"available": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Trigger block that must pass for the idea to be selectable.",
+					"optional": true,
+					"repeated": false
+				},
+				"targeted_modifier": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Modifier block applied to targets selected inside it.",
+					"optional": true,
+					"repeated": false
+				},
+				"equipment_bonus": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Equipment bonuses the idea grants, keyed by equipment archetype or unit type.",
+					"optional": true,
+					"repeated": false
+				},
+				"visible": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Trigger block gating whether the idea is shown in its category.",
+					"optional": true,
+					"repeated": false
+				},
+				"cancel": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Triggers that remove the idea automatically when they pass.",
+					"optional": true,
+					"repeated": false
+				},
+				"ledger": {
+					"type": "string",
+					"value_type": "",
+					"description": "Ledger chart shown in the idea's tooltip (e.g. `army`).",
+					"optional": true,
+					"repeated": false
+				},
+				"cost": {
+					"type": "number",
+					"value_type": "int",
+					"description": "Political power cost to add the idea.",
+					"optional": true,
+					"repeated": false
+				},
+				"do_effect": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Effects executed when the idea is added.",
+					"optional": true,
+					"repeated": false
+				},
+				"on_remove": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Effects executed when the idea is removed.",
+					"optional": true,
+					"repeated": false
+				},
+				"cancel_if_invalid": {
+					"type": "boolean",
+					"value_type": "bool",
+					"description": "Removes the idea automatically when its availability conditions stop passing.",
+					"optional": true,
+					"repeated": false
+				},
+				"allowed_to_remove": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Trigger block gating removal of the idea.",
+					"optional": true,
+					"repeated": false
+				},
+				"rule": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Nested rule block written as a block of key = value settings.",
+					"optional": true,
+					"repeated": false
+				}
+			}
+		},
+		"characters": {
+			"name": "characters",
+			"description": "The body of one character block inside a characters file. The character's id is mod-defined, so the body is reached through the file type and the enclosing `characters` block rather than through its key.",
+			"file_types": [
+				"Characters"
+			],
+			"instance_scoped": true,
+			"instance_container": "characters",
+			"parameters": {
+				"name": {
+					"type": "string",
+					"value_type": "localisation key",
+					"description": "Localisation key for the character's display name.",
+					"optional": true,
+					"repeated": false
+				},
+				"portraits": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Portrait sprites by category (civilian/army/navy) and size (large/small).",
+					"optional": true,
+					"repeated": false
+				},
+				"gender": {
+					"type": "string",
+					"value_type": "",
+					"description": "Character gender (`male` or `female`), used by portrait and name pools.",
+					"optional": true,
+					"repeated": false
+				},
+				"instance": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Conditional character instance: an `allowed` block plus the character fields applied when it passes.",
+					"optional": true,
+					"repeated": false
+				},
+				"allowed_civil_war": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Trigger block that keeps the character available during a civil war.",
+					"optional": true,
+					"repeated": false
+				}
+			}
+		},
+		"division": {
+			"name": "division",
+			"description": "One division in an order-of-battle `units` block (history/units/*.txt): where it starts, which template it uses, and its starting strength.",
+			"file_types": [
+				"Oob"
+			],
+			"parameters": {
+				"location": {
+					"type": "number",
+					"value_type": "province",
+					"description": "Province id where the division starts.",
+					"optional": true,
+					"repeated": false
+				},
+				"division_template": {
+					"type": "string",
+					"value_type": "string",
+					"description": "Name of the division template the division is built from.",
+					"optional": true,
+					"repeated": false
+				},
+				"start_experience_factor": {
+					"type": "number",
+					"value_type": "float",
+					"description": "Starting experience of the division, as a fraction of the maximum.",
+					"optional": true,
+					"repeated": false
+				},
+				"start_equipment_factor": {
+					"type": "number",
+					"value_type": "float",
+					"description": "Starting equipment fill of the division, as a fraction of its template.",
+					"optional": true,
+					"repeated": false
+				},
+				"division_name": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Name-ordering block controlling how the division is named from its name pool.",
+					"optional": true,
+					"repeated": false
+				},
+				"name": {
+					"type": "string",
+					"value_type": "localisation key",
+					"description": "Explicit division name, overriding the template's name pool.",
+					"optional": true,
+					"repeated": false
+				},
+				"force_equipment_variants": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Forces specific equipment variants into the division's stock at start.",
+					"optional": true,
+					"repeated": false
+				},
+				"officer": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Officer block attaching a commander or officer state to the division.",
+					"optional": true,
+					"repeated": false
+				},
+				"owner": {
+					"type": "string",
+					"value_type": "tag",
+					"description": "Country tag that owns the division at scenario start.",
+					"optional": true,
+					"repeated": false
+				},
+				"start_manpower_factor": {
+					"type": "number",
+					"value_type": "float",
+					"description": "Starting manpower fill of the division, as a fraction of its template.",
+					"optional": true,
+					"repeated": false
+				}
+			}
+		},
+		"division_template": {
+			"name": "division_template",
+			"description": "A division template in an order-of-battle file: its battalion layout, support companies, name pool and AI production settings.",
+			"file_types": [
+				"Oob"
+			],
+			"parameters": {
+				"name": {
+					"type": "string",
+					"value_type": "localisation key",
+					"description": "Template display name.",
+					"optional": true,
+					"repeated": false
+				},
+				"regiments": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Battalion layout of the template; sub-blocks are sub-unit types placed on the x/y grid.",
+					"optional": true,
+					"repeated": false
+				},
+				"support": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Support companies of the template, keyed by support sub-unit with grid coordinates.",
+					"optional": true,
+					"repeated": false
+				},
+				"regimental_support": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Regimental support companies of the template.",
+					"optional": true,
+					"repeated": false
+				},
+				"division_names_group": {
+					"type": "string",
+					"value_type": "string",
+					"description": "Name pool the template draws division names from.",
+					"optional": true,
+					"repeated": false
+				},
+				"priority": {
+					"type": "number",
+					"value_type": "int",
+					"description": "AI production priority for the template.",
+					"optional": true,
+					"repeated": false
+				},
+				"is_locked": {
+					"type": "boolean",
+					"value_type": "bool",
+					"description": "Locks the template so the player cannot edit or delete it.",
+					"optional": true,
+					"repeated": false
+				},
+				"template_counter": {
+					"type": "number",
+					"value_type": "int",
+					"description": "Counter used to order and identify the template in the army UI.",
+					"optional": true,
+					"repeated": false
+				},
+				"focus": {
+					"type": "block",
+					"value_type": "block",
+					"description": "AI priority block steering which templates receive production.",
+					"optional": true,
+					"repeated": false
+				},
+				"override_model": {
+					"type": "string",
+					"value_type": "",
+					"description": "Model entity override used instead of the default division model.",
+					"optional": true,
+					"repeated": false
+				},
+				"force_allow_recruiting": {
+					"type": "boolean",
+					"value_type": "bool",
+					"description": "Allows the template to recruit even when normal restrictions apply.",
+					"optional": true,
+					"repeated": false
+				},
+				"role": {
+					"type": "string",
+					"value_type": "",
+					"description": "Template role identifier.",
+					"optional": true,
+					"repeated": false
+				},
+				"division_cap": {
+					"type": "number",
+					"value_type": "int",
+					"description": "Maximum number of divisions this template may field.",
+					"optional": true,
+					"repeated": false
+				},
+				"obsolete": {
+					"type": "boolean",
+					"value_type": "bool",
+					"description": "Marks the template obsolete so it is not offered for new production.",
+					"optional": true,
+					"repeated": false
+				},
+				"allow_new_equipment": {
+					"type": "boolean",
+					"value_type": "bool",
+					"description": "Allows newly researched equipment to flow into the template.",
+					"optional": true,
+					"repeated": false
+				},
+				"allow_foreign_equipment": {
+					"type": "boolean",
+					"value_type": "bool",
+					"description": "Allows the template to use equipment captured from other countries.",
+					"optional": true,
+					"repeated": false
+				},
+				"is_army_hq": {
+					"type": "boolean",
+					"value_type": "bool",
+					"description": "Marks the template as an army headquarters unit.",
+					"optional": true,
+					"repeated": false
+				},
+				"foreign_template_tag": {
+					"type": "string",
+					"value_type": "tag",
+					"description": "Country tag whose template this one mirrors.",
+					"optional": true,
+					"repeated": false
+				},
+				"ingame_set_template_counter": {
+					"type": "number",
+					"value_type": "int",
+					"description": "Template counter assigned while the game runs.",
+					"optional": true,
+					"repeated": false
+				},
+				"is_fake_intel_division": {
+					"type": "boolean",
+					"value_type": "bool",
+					"description": "Marks the template as a fake intel division for enemy intelligence.",
+					"optional": true,
+					"repeated": false
+				}
+			}
+		},
+		"fleet": {
+			"name": "fleet",
+			"description": "A naval fleet in an order-of-battle file: its home port and the task forces it contains.",
+			"file_types": [
+				"Oob"
+			],
+			"parameters": {
+				"name": {
+					"type": "string",
+					"value_type": "localisation key",
+					"description": "Fleet display name.",
+					"optional": true,
+					"repeated": false
+				},
+				"naval_base": {
+					"type": "number",
+					"value_type": "province",
+					"description": "Province id of the fleet's home naval base.",
+					"optional": true,
+					"repeated": false
+				},
+				"task_force": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Task force contained in the fleet.",
+					"optional": true,
+					"repeated": false
+				},
+				"icon": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Icon block overriding the fleet's displayed icon.",
+					"optional": true,
+					"repeated": false
+				},
+				"gfx": {
+					"type": "string",
+					"value_type": "sprite",
+					"description": "Sprite override for the fleet icon.",
+					"optional": true,
+					"repeated": false
+				}
+			}
+		},
+		"task_force": {
+			"name": "task_force",
+			"description": "A task force inside a fleet: its station and the ships assigned to it.",
+			"file_types": [
+				"Oob"
+			],
+			"parameters": {
+				"name": {
+					"type": "string",
+					"value_type": "localisation key",
+					"description": "Task force display name.",
+					"optional": true,
+					"repeated": false
+				},
+				"location": {
+					"type": "number",
+					"value_type": "province",
+					"description": "Province id where the task force starts.",
+					"optional": true,
+					"repeated": false
+				},
+				"ship": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Ship entry carried by the task force.",
+					"optional": true,
+					"repeated": false
+				},
+				"icon": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Icon block overriding the task force's displayed icon.",
+					"optional": true,
+					"repeated": false
+				},
+				"base": {
+					"type": "number",
+					"value_type": "province",
+					"description": "Province id used as the task force base when set.",
+					"optional": true,
+					"repeated": false
+				},
+				"gfx": {
+					"type": "string",
+					"value_type": "sprite",
+					"description": "Sprite override for the task force icon.",
+					"optional": true,
+					"repeated": false
+				}
+			}
+		},
+		"ship": {
+			"name": "ship",
+			"description": "A ship entry in an order-of-battle file: its hull definition, equipment loadout and starting experience.",
+			"file_types": [
+				"Oob"
+			],
+			"parameters": {
+				"name": {
+					"type": "string",
+					"value_type": "localisation key",
+					"description": "Ship display name.",
+					"optional": true,
+					"repeated": false
+				},
+				"definition": {
+					"type": "string",
+					"value_type": "string",
+					"description": "Ship hull definition id the ship is built from.",
+					"optional": true,
+					"repeated": false
+				},
+				"equipment": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Equipment loadout blocks of the ship.",
+					"optional": true,
+					"repeated": false
+				},
+				"start_experience_factor": {
+					"type": "number",
+					"value_type": "float",
+					"description": "Starting experience of the ship, as a fraction of the maximum.",
+					"optional": true,
+					"repeated": false
+				},
+				"pride_of_the_fleet": {
+					"type": "boolean",
+					"value_type": "bool",
+					"description": "Marks the ship as a pride of the fleet.",
+					"optional": true,
+					"repeated": false
+				},
+				"instant_effect": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Effects executed immediately for this ship.",
+					"optional": true,
+					"repeated": false
+				},
+				"air_wings": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Air wings carried by the ship, for carriers.",
+					"optional": true,
+					"repeated": false
+				}
+			}
+		},
+		"division_name": {
+			"name": "division_name",
+			"description": "The name-ordering block of a division: whether names are taken in order and which slot this division occupies.",
+			"file_types": [
+				"Oob"
+			],
+			"parameters": {
+				"is_name_ordered": {
+					"type": "boolean",
+					"value_type": "bool",
+					"description": "Takes the division name from its name pool in order rather than by preference.",
+					"optional": true,
+					"repeated": false
+				},
+				"name_order": {
+					"type": "number",
+					"value_type": "int",
+					"description": "Slot in the name pool this division occupies.",
+					"optional": true,
+					"repeated": false
+				}
+			}
+		},
+		"target_template": {
+			"name": "target_template",
+			"description": "A target division layout used by template-modifying effects, holding the battalions and support companies the target should have.",
+			"file_types": [
+				"Oob"
+			],
+			"parameters": {
+				"regiments": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Battalion layout of the target template.",
+					"optional": true,
+					"repeated": false
+				},
+				"support": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Support companies of the target template.",
+					"optional": true,
+					"repeated": false
+				},
+				"regimental_support": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Regimental support companies of the target template.",
+					"optional": true,
+					"repeated": false
+				}
+			}
+		},
+		"state": {
+			"name": "state",
+			"description": "A state definition in history/states/*.txt: its provinces, population, category and history block.",
+			"file_types": [
+				"States"
+			],
+			"parameters": {
+				"id": {
+					"type": "number",
+					"value_type": "int",
+					"description": "State id; must match the file's numeric prefix.",
+					"optional": false,
+					"repeated": false
+				},
+				"name": {
+					"type": "string",
+					"value_type": "localisation key",
+					"description": "Localisation key for the state's display name (STATE_<id> by convention).",
+					"optional": false,
+					"repeated": false
+				},
+				"manpower": {
+					"type": "number",
+					"value_type": "int",
+					"description": "State population, which feeds the country's recruitable manpower.",
+					"optional": true,
+					"repeated": false
+				},
+				"state_category": {
+					"type": "string",
+					"value_type": "",
+					"description": "State category id from common/state_category, which sets the number of building slots.",
+					"optional": false,
+					"repeated": false
+				},
+				"provinces": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Province ids that make up the state.",
+					"optional": true,
+					"repeated": false
+				},
+				"history": {
+					"type": "block",
+					"value_type": "block",
+					"description": "State history block: ownership, cores, victory points and buildings.",
+					"optional": true,
+					"repeated": false
+				},
+				"local_supplies": {
+					"type": "number",
+					"value_type": "float",
+					"description": "Local supply value of the state.",
+					"optional": true,
+					"repeated": false
+				},
+				"resources": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Resource amounts the state produces, keyed by resource id.",
+					"optional": true,
+					"repeated": false
+				},
+				"buildings_max_level_factor": {
+					"type": "number",
+					"value_type": "float",
+					"description": "Multiplier on the maximum building levels in the state.",
+					"optional": true,
+					"repeated": false
+				},
+				"impassable": {
+					"type": "boolean",
+					"value_type": "bool",
+					"description": "Marks the state as impassable terrain.",
+					"optional": true,
+					"repeated": false
+				},
+				"impassable_ignored_links": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Province links ignored by the impassable check.",
+					"optional": true,
+					"repeated": false
+				},
+				"force_link_ownership_to": {
+					"type": "string",
+					"value_type": "tag",
+					"description": "Country tag whose ownership the state's provinces are linked to.",
+					"optional": true,
+					"repeated": false
+				}
+			}
+		},
+		"history": {
+			"name": "history",
+			"description": "The history block of a state definition: who owns and controls it, its cores, victory points and starting buildings.",
+			"file_types": [
+				"States"
+			],
+			"parameters": {
+				"owner": {
+					"type": "string",
+					"value_type": "tag",
+					"description": "Country tag that owns the state at scenario start.",
+					"optional": true,
+					"repeated": false
+				},
+				"controller": {
+					"type": "string",
+					"value_type": "tag",
+					"description": "Country tag that controls the state at scenario start, when it differs from the owner.",
+					"optional": true,
+					"repeated": false
+				},
+				"add_core_of": {
+					"type": "string",
+					"value_type": "tag",
+					"description": "Grants the state as a core to the given country tag.",
+					"optional": true,
+					"repeated": true
+				},
+				"add_claim_by": {
+					"type": "string",
+					"value_type": "tag",
+					"description": "Gives the given country a claim on the state.",
+					"optional": true,
+					"repeated": true
+				},
+				"victory_points": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Victory points as a province id followed by its value; one block per province.",
+					"optional": true,
+					"repeated": true
+				},
+				"buildings": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Starting buildings: state-level building levels, or province-keyed blocks for province-level buildings.",
+					"optional": true,
+					"repeated": false
+				},
+				"add_extra_state_shared_building_slots": {
+					"type": "number",
+					"value_type": "int",
+					"description": "Extra shared building slots added to the state.",
+					"optional": true,
+					"repeated": false
+				},
+				"set_demilitarized_zone": {
+					"type": "boolean",
+					"value_type": "bool",
+					"description": "Marks the state as a demilitarized zone.",
+					"optional": true,
+					"repeated": false
+				},
+				"set_compliance": {
+					"type": "number",
+					"value_type": "float",
+					"description": "Starting compliance value in the occupied state.",
+					"optional": true,
+					"repeated": false
+				},
+				"set_resistance": {
+					"type": "number",
+					"value_type": "float",
+					"description": "Starting resistance value in the occupied state.",
+					"optional": true,
+					"repeated": false
+				},
+				"start_resistance": {
+					"type": "boolean",
+					"value_type": "bool",
+					"description": "Starts resistance activity in the state.",
+					"optional": true,
+					"repeated": false
+				},
+				"set_variable": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Variable assignment executed during state setup.",
+					"optional": true,
+					"repeated": false
+				},
+				"add_dynamic_modifier": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Dynamic modifier applied to the state at scenario start.",
+					"optional": true,
+					"repeated": false
+				},
+				"strategic_province_location": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Strategic province location entries attached to the state.",
+					"optional": true,
+					"repeated": false
+				},
+				"strategic_state_location": {
+					"type": "block",
+					"value_type": "block",
+					"description": "Strategic state location entries attached to the state.",
+					"optional": true,
+					"repeated": false
+				}
+			}
 		}
 	},
 	"scopes": {

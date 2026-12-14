@@ -1993,7 +1993,6 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
     keywords.insert("manpower".to_string());
     keywords.insert("state_category".to_string());
     keywords.insert("resources".to_string());
-    keywords.insert("buildings_max_level_factor".to_string());
     keywords.insert("history".to_string());
     keywords.insert("provinces".to_string());
 
@@ -2122,18 +2121,11 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
     keywords.insert("is_locked".to_string());
     keywords.insert("force_allow_recruiting".to_string());
     keywords.insert("division_cap".to_string());
-    keywords.insert("template_counter".to_string());
-    keywords.insert("override_model".to_string());
-    keywords.insert("division_name".to_string());
-    keywords.insert("is_name_ordered".to_string());
-    keywords.insert("name_order".to_string());
     keywords.insert("start_experience_factor".to_string());
     keywords.insert("start_equipment_factor".to_string());
-    keywords.insert("start_manpower_factor".to_string());
     keywords.insert("force_equipment_variants".to_string());
     keywords.insert("officer".to_string());
     keywords.insert("division".to_string());
-    keywords.insert("location".to_string());
     keywords.insert("fleet".to_string());
     // `naval_base` is deliberately NOT inserted here: the same name is a
     // province building scanned as `EntityKind::Building`, so a global
@@ -2142,9 +2134,7 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
     // The OOB fleet sense is keyed on the `fleet` parent in
     // `lsp/semantic_tokens.rs` instead.
     keywords.insert("task_force".to_string());
-    keywords.insert("pride_of_the_fleet".to_string());
     keywords.insert("ship".to_string());
-    keywords.insert("definition".to_string());
     keywords.insert("requested_factories".to_string());
     keywords.insert("efficiency".to_string());
     keywords.insert("version_name".to_string());

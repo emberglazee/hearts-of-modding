@@ -680,13 +680,15 @@ impl Backend {
                     break;
                 }
             }
-            // Decision/mission instances are arbitrarily named, so no chain
-            // key routes to the `decision` schema: when the walk found nothing
-            // and the cursor sits directly in an instance body, use it.
+            // Instance-scoped bodies (decision instances, idea entries,
+            // character entries) are arbitrarily named, so no chain key routes
+            // to their schema: when the walk found nothing and the cursor sits
+            // directly in an instance body, use the document's schema.
             if inherited_params.is_none()
-                && crate::data::hoi4_data::is_decision_instance_body(&chain, &cat_names)
+                && crate::data::hoi4_data::is_instance_scoped_body(&chain, &cat_names)
             {
-                inherited_params = crate::data::hoi4_data::definition_parameters("decision");
+                inherited_params = crate::data::hoi4_data::instance_scoped_schema_name(&cat_names)
+                    .and_then(crate::data::hoi4_data::definition_parameters);
             }
             // Trait definitions are the same shape: an arbitrary trait id inside
             // `leader_traits`, so the container identifies the schema.

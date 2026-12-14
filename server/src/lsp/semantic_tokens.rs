@@ -912,15 +912,6 @@ fn push_entry_tokens(
             let is_on_action_key = parent_key.is_some_and(|p| p.eq_ignore_ascii_case("on_actions"))
                 && key_text.to_ascii_lowercase().starts_with("on_");
 
-            // OOB fleet home port (`fleet = { naval_base = 1827 }`). The same
-            // name is a province building scanned as `EntityKind::Building`,
-            // so it stays out of the global static keyword set; the OOB sense
-            // wins only directly inside a `fleet` block, and everywhere else
-            // (state `buildings`, `buildings_max_level`, building
-            // definitions) the building entity highlights as usual.
-            let is_oob_fleet_base = key_text.eq_ignore_ascii_case("naval_base")
-                && parent_key.is_some_and(|p| p.eq_ignore_ascii_case("fleet"));
-
             // Documented parameter of the enclosing block (e.g. `days` inside
             // `add_timed_idea = { ... }`) or of a threaded param-container
             // ancestor (`ledger`/`doctrine` inside a `technology_folders`
@@ -994,7 +985,7 @@ fn push_entry_tokens(
                     length: key_len,
                     token_type: TokenType::Keyword as u32,
                 });
-            } else if is_resource_modifier || is_keyword || is_oob_fleet_base {
+            } else if is_resource_modifier || is_keyword {
                 tokens.push(RawToken {
                     line: key_line,
                     start: key_start,
@@ -1103,14 +1094,14 @@ fn push_entry_tokens(
                 Some(key_text)
             } else if param_anchor.is_some() && parent_key == param_anchor {
                 param_anchor
-            } else if parent_key.is_some_and(|category| {
-                crate::data::hoi4_data::is_decision_instance_body_keys(
+            } else if let Some(schema) = parent_key.and_then(|parent| {
+                crate::data::hoi4_data::is_instance_scoped_body_keys(
                     key_text,
-                    category,
+                    parent,
                     &ctx.file_categories,
                 )
             }) {
-                Some("decision")
+                Some(schema)
             } else if parent_key.is_some_and(|parent| {
                 crate::data::hoi4_data::is_trait_definition_body_keys(
                     key_text,
@@ -2621,11 +2612,11 @@ test_trigger = {
         );
     }
 
-    /// The Order of Battle form keeps its keyword colour: there `naval_base`
-    /// is a key of the `fleet` block naming its home port province, not a
-    /// building.
+    /// The Order of Battle form resolves as a documented field of the `fleet`
+    /// schema: `naval_base` names the fleet's home port province, so it renders
+    /// as a parameter (with hover), not as a global keyword.
     #[test]
-    fn test_oob_fleet_naval_base_stays_keyword() {
+    fn test_oob_fleet_naval_base_is_a_fleet_field() {
         use crate::parser::parser;
         use std::sync::Arc as StdArc;
 
@@ -2651,8 +2642,8 @@ test_trigger = {
         let toks = decode_script_tokens(source, &t.data);
         assert!(
             toks.iter()
-                .any(|(l, text, ty)| *l == 3 && text == "naval_base" && ty == "keyword"),
-            "naval_base under fleet must stay a keyword: {:#?}",
+                .any(|(l, text, ty)| *l == 3 && text == "naval_base" && ty == "property"),
+            "naval_base under fleet must resolve as a fleet parameter: {:#?}",
             toks
         );
     }

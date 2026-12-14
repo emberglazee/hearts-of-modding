@@ -637,9 +637,10 @@ impl Backend {
                     // entity checks below. Dual-shape keys resolve against
                     // the table matching THIS file (`title` of a
                     // `country_event` definition in events/ vs `days` of the
-                    // invocation effect elsewhere); decision/mission instance
-                    // bodies (arbitrary names) resolve against the `decision`
-                    // schema and display it as the owner.
+                    // invocation effect elsewhere); instance-scoped bodies
+                    // (decision instances, idea entries, character entries)
+                    // resolve against the document's schema and display it as
+                    // the owner.
                     let cat_names = self.file_category_names(&uri);
                     let chain = crate::scope::scope_context::find_enclosing_block_key_chain(
                         &script, position,
@@ -656,10 +657,10 @@ impl Backend {
                             .map(|p| (pk.to_string(), p))
                         })
                         .or_else(|| {
-                            let schema = if crate::data::hoi4_data::is_decision_instance_body(
+                            let schema = if crate::data::hoi4_data::is_instance_scoped_body(
                                 &chain, &cat_names,
                             ) {
-                                Some("decision")
+                                crate::data::hoi4_data::instance_scoped_schema_name(&cat_names)
                             } else if crate::data::hoi4_data::is_trait_definition_body(
                                 &chain, &cat_names,
                             ) {

@@ -219,6 +219,18 @@ pub struct BlockSchema {
     /// scope was entered by an iterator.
     #[serde(default)]
     pub pushes_scope: Option<Scope>,
+    /// True when instances of this schema are ARBITRARILY NAMED blocks reached
+    /// by file type plus an enclosing container, not by their own key:
+    /// decision/mission instances, idea entries, character entries. The token,
+    /// hover and completion walkers anchor the instance body to this schema.
+    #[serde(default)]
+    pub instance_scoped: bool,
+    /// For `instance_scoped` schemas whose instances sit inside a named
+    /// container (`ideas`, `characters`), that container key. `None` keeps the
+    /// original decision shape: an instance directly below an arbitrary
+    /// category, identified by file type alone.
+    #[serde(default)]
+    pub instance_container: Option<String>,
 }
 
 /// Scope chain target (for dot-notation resolution like ROOT.owner.capital)
@@ -651,42 +663,69 @@ pub fn block_parameters_in_file(
     block_parameters(block_key)
 }
 
-/// True when the cursor sits directly inside a decision/mission instance body.
+/// Resolve the instance-scoped schema for a document from its file categories.
 ///
-/// Decision instances are arbitrarily named (`TAG_decision = { ... }` inside
-/// a category container), so no block key routes to the `decision` schema.
-/// Instead: a Decisions-file chain of exactly [instance, category] whose
-/// instance key names neither an entity, a definition, nor a transparent
-/// block. Deeper chains (inside `available`, `complete_effect`, ...) resolve
-/// normally — those bodies hold plain triggers/effects.
-pub fn is_decision_instance_body(chain: &[String], file_cats: &[&str]) -> bool {
-    let keys: Vec<&str> = chain.iter().map(String::as_str).collect();
-    decision_instance(&keys, file_cats)
+/// A schema opts in with `instance_scoped: true`; its `file_types` name the
+/// FileCategory values where its instances live. One schema per file family is
+/// expected, so the first match is the answer.
+pub fn instance_scoped_schema(file_cats: &[&str]) -> Option<&'static BlockSchema> {
+    get_definitions().values().find(|d| {
+        d.instance_scoped
+            && d.file_types
+                .iter()
+                .any(|ft| file_cats.iter().any(|c| c.eq_ignore_ascii_case(ft)))
+    })
 }
 
-/// [`is_decision_instance_body`] for callers that already hold the two keys.
+/// The name of [`instance_scoped_schema`] for a document, when one matches.
+pub fn instance_scoped_schema_name(file_cats: &[&str]) -> Option<&'static str> {
+    instance_scoped_schema(file_cats).map(|d| d.name.as_str())
+}
+
+/// True when `chain` (enclosing block keys, innermost first) sits directly in
+/// an instance body of the document's instance-scoped schema.
 ///
-/// The semantic-token walker sees `instance = { … }` inside a category as
+/// Shape rule, shared with the decision instances it generalises: the
+/// innermost block names neither a documented schema nor a transparent
+/// container. When the schema names an `instance_container`, the chain must
+/// reach it (idea entries sit one level below their category, character
+/// entries directly inside `characters`); without one, the original decision
+/// shape applies: exactly two blocks, instance below an arbitrary category.
+/// Deeper chains (inside `available`, `complete_effect`, ...) hold plain
+/// triggers/effects and resolve normally.
+pub fn is_instance_scoped_body(chain: &[String], file_cats: &[&str]) -> bool {
+    let Some(schema) = instance_scoped_schema(file_cats) else {
+        return false;
+    };
+    let Some(key) = chain.first() else {
+        return false;
+    };
+    if is_transparent_block(key) || block_parameters(key).is_some() {
+        return false;
+    }
+    match schema.instance_container.as_deref() {
+        Some(container) => chain.iter().any(|k| k.eq_ignore_ascii_case(container)),
+        None => chain.len() == 2,
+    }
+}
+
+/// [`is_instance_scoped_body`] for callers that already hold the two keys.
+///
+/// The semantic-token walker sees `instance = { … }` inside its container as
 /// `(key, parent_key)` and has no chain to build, so this avoids allocating two
-/// `String`s per block it descends into.
-pub fn is_decision_instance_body_keys(instance: &str, category: &str, file_cats: &[&str]) -> bool {
-    decision_instance(&[instance, category], file_cats)
-}
-
-fn decision_instance(chain: &[&str], file_cats: &[&str]) -> bool {
-    if chain.len() != 2 {
-        return false;
+/// `String`s per block it descends into. Returns the schema name to thread as
+/// the parameter anchor for the instance's children.
+pub fn is_instance_scoped_body_keys(
+    key: &str,
+    parent: &str,
+    file_cats: &[&str],
+) -> Option<&'static str> {
+    let _ = parent;
+    let schema = instance_scoped_schema(file_cats)?;
+    if is_transparent_block(key) || block_parameters(key).is_some() {
+        return None;
     }
-    if !file_cats
-        .iter()
-        .any(|c| c.eq_ignore_ascii_case("Decisions"))
-    {
-        return false;
-    }
-    if is_transparent_block(chain[0]) {
-        return false;
-    }
-    block_parameters(chain[0]).is_none()
+    Some(schema.name.as_str())
 }
 
 /// True when the cursor sits directly inside a trait definition body.
@@ -1329,24 +1368,48 @@ mod tests {
     }
 
     #[test]
-    fn test_is_decision_instance_body() {
+    fn test_is_instance_scoped_body() {
         let decisions = ["Decisions"];
+        let ideas = ["Ideas"];
+        let characters = ["Characters"];
         let events = ["Events"];
-        // Directly inside an arbitrarily-named instance: yes.
-        assert!(is_decision_instance_body(
+
+        // Decision shape: instance directly below an arbitrary category.
+        assert!(is_instance_scoped_body(
             &["TAG_my_decision".to_string(), "TAG_category".to_string()],
             &decisions
         ));
-        // Wrong file, wrong depth, known-entity parent, transparent parent.
-        assert!(!is_decision_instance_body(
+        // Idea shape: instance below its category, container further out.
+        assert!(is_instance_scoped_body(
+            &[
+                "my_idea".to_string(),
+                "political_advisor".to_string(),
+                "ideas".to_string()
+            ],
+            &ideas
+        ));
+        // Character shape: instance directly inside `characters`.
+        assert!(is_instance_scoped_body(
+            &["GER_hitler".to_string(), "characters".to_string()],
+            &characters
+        ));
+        // Wrong file: no schema, no anchor.
+        assert!(!is_instance_scoped_body(
             &["TAG_my_decision".to_string(), "TAG_category".to_string()],
             &events
         ));
-        assert!(!is_decision_instance_body(
+        // Too shallow for the decision shape.
+        assert!(!is_instance_scoped_body(
             &["TAG_category".to_string()],
             &decisions
         ));
-        assert!(!is_decision_instance_body(
+        // A container-scoped schema needs its container in the chain.
+        assert!(!is_instance_scoped_body(
+            &["my_idea".to_string(), "political_advisor".to_string()],
+            &ideas
+        ));
+        // Deeper bodies and known schemas are not instances.
+        assert!(!is_instance_scoped_body(
             &[
                 "has_war".to_string(),
                 "TAG_my_decision".to_string(),
@@ -1354,11 +1417,11 @@ mod tests {
             ],
             &decisions
         ));
-        assert!(!is_decision_instance_body(
+        assert!(!is_instance_scoped_body(
             &["available".to_string(), "TAG_my_decision".to_string()],
             &decisions
         ));
-        assert!(!is_decision_instance_body(
+        assert!(!is_instance_scoped_body(
             &["option".to_string(), "TAG_my_decision".to_string()],
             &decisions
         ));
