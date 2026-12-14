@@ -15,6 +15,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **The implicit `GFX_idea_` prefix on an idea picture is drawn as an inlay hint.** A bare name shows the prefix in front of it without editing the file, and `editor.inlayHints.enabled` turns the hint off.
 
+- **An `on_actions` hook whose effect is not wrapped in `effect = { … }` is now reported as HOM6007.** The engine logs `Unexpected token` for the bare effect and drops the whole file, so no hook in it fires, and the editor used to stay silent.
+
 ### 🩹 Fixed
 
 - **A victory point that names a province outside its state is now reported for every entry, not only the last one.** It is a warning rather than a hint, and it names the state that owns the province.

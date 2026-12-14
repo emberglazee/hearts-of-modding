@@ -3974,6 +3974,7 @@ impl ValidationCtx {
             Box::new(rules::provinces::ProvinceRule),
             Box::new(rules::sounds::SoundRule),
             Box::new(rules::sprites::SpriteRule),
+            Box::new(rules::on_actions::OnActionsRule),
             Box::new(rules::state_definitions::StateDefinitionRule),
             Box::new(rules::terrains::TerrainRule),
             Box::new(rules::traits::TraitRule),

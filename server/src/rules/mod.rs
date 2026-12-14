@@ -26,6 +26,7 @@ pub(crate) mod ideas;
 pub(crate) mod ideologies;
 pub(crate) mod leader_role_skills;
 pub(crate) mod localization;
+pub(crate) mod on_actions;
 pub(crate) mod oob_regiments;
 pub(crate) mod portraits;
 pub(crate) mod provinces;

@@ -160,6 +160,13 @@ pub const LOC_BOM_ISSUE: &str = "HOM6005";
 /// the files fine and single-player is unaffected — the breakage is MP-only.
 pub const NON_ASCII_CHECKSUM_FILENAME: &str = "HOM6006";
 
+/// An `on_actions` hook body that is not wrapped in `effect = { }` (or
+/// `random_events = { }`). The engine rejects the bare effect with
+/// `Unexpected token: <key>` and drops the WHOLE file, so no hook in it fires
+/// while the game still loads. Measured on vanilla 1.20.2, 2026-12-14: an `if`
+/// written directly under `on_daily` produced exactly that error.
+pub const ON_ACTION_HOOK_NOT_WRAPPED: &str = "HOM6007";
+
 #[derive(Debug, Clone)]
 /// Kept for public API compatibility; no longer directly constructed by validation rules.
 #[allow(dead_code)]
