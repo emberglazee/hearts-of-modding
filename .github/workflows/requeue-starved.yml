@@ -1,0 +1,77 @@
+name: Requeue Starved Run
+
+# GitHub can fail to place a job on a hosted runner at all. During the macOS
+# arm64 capacity crunch (ongoing since 2026-11) a job sits queued, then is
+# cancelled ~15 minutes later with ZERO steps run, `runner_id: 0`, and the
+# annotation "The job was not acquired by Runner of type hosted even after
+# multiple attempts". The run concludes `failure` even though no step failed.
+#
+# `timeout-minutes` cannot prevent or fix this: the clock only starts once a
+# runner picks the job up, and a job that is never acquired has no clock at
+# all. The only remedy is to queue it again, which is what this watcher does —
+# at most twice, and only when the failure signature is unambiguous.
+#
+# Deliberately NOT wired to Release: a release that already pushed its bump
+# commit cannot be re-run (`npm version` left the tag guard armed), and an
+# automatic `bump = none` dispatch could publish a tree that moved on since.
+# Release failures stay manual — re-dispatch with `bump = none`.
+
+on:
+  workflow_run:
+    workflows: ["Build"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: requeue-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  requeue:
+    name: Requeue never-acquired jobs
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Requeue if the only failures are jobs GitHub never placed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          repo='${{ github.repository }}'
+          run_id='${{ github.event.workflow_run.id }}'
+          attempt='${{ github.event.workflow_run.run_attempt }}'
+
+          # Attempt 1 starves -> attempt 2. Attempt 2 starves -> attempt 3.
+          # Beyond that the shortage is not transient and a human decides.
+          if [ "$attempt" -ge 3 ]; then
+            echo "Attempt $attempt already — leaving this run for a human."
+            exit 0
+          fi
+
+          jobs=$(gh api "repos/$repo/actions/runs/$run_id/jobs?filter=latest&per_page=100")
+
+          total=$(jq '.jobs | length' <<<"$jobs")
+          unfinished=$(jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] | length' <<<"$jobs")
+          starved=$(jq '[.jobs[] | select(
+              .conclusion == "cancelled"
+              and ((.steps // []) | length) == 0
+              and ((.runner_id // 0) == 0)
+            )] | length' <<<"$jobs")
+
+          echo "run=$run_id attempt=$attempt jobs=$total unfinished=$unfinished starved=$starved"
+
+          # Only the unambiguous shape qualifies: every non-successful job was
+          # cancelled before running a single step. A real failure, a mid-run
+          # cancellation (concurrency), or a timeout all leave steps behind and
+          # must stay red for a person to look at.
+          if [ "$starved" -eq 0 ] || [ "$starved" -ne "$unfinished" ]; then
+            echo "Not a runner-acquisition failure — leaving the run alone."
+            exit 0
+          fi
+
+          gh api -X POST "repos/$repo/actions/runs/$run_id/rerun-failed-jobs" >/dev/null
+          echo "Requeued the never-acquired job(s) of run $run_id."

@@ -88,16 +88,26 @@ jobs:
           RUST_BACKTRACE: 1
 
   # ── Release builds: only after ALL native tests pass (check + 5-target
-  # ── matrix). Builds 6 combos; asset names follow hom-lsp-<os>-<arch>[.exe]. ──
+  # ── matrix). Builds 6 assets from 5 jobs — macOS arm64 and amd64 share one
+  # ── job to spend a single scarce macOS runner acquisition. Asset names
+  # ── follow hom-lsp-<os>-<arch>[.exe] (the client's fetch table). ──
   build:
     name: Build (${{ matrix.os }} - ${{ matrix.target }})
     needs: [check, test]
     runs-on: ${{ matrix.os }}
     strategy:
+      # A job GitHub never places must not take its still-running siblings down
+      # with it: this matrix has no macOS redundancy left (see below), so a
+      # fail-fast cancel here would lose the Windows arm64 leg too.
+      fail-fast: false
       matrix:
         include:
-          # Native builds on each platform/arch. Only macOS amd64 is cross-built
-          # (from the arm64 macos runner — GitHub's Intel mac runners are scarce).
+          # Native builds on each platform/arch. macOS amd64 is cross-built from
+          # the arm64 macos runner, and BOTH macOS targets ride in that one job.
+          # Every macOS matrix entry is a separate wait for a scarce arm64
+          # runner, and a job that is never acquired is cancelled ~15 minutes
+          # later with zero steps, failing the whole run. One job covers both
+          # artifacts: one acquisition, all-or-nothing.
           # Asset names follow `hom-lsp-<os>-<arch>[.exe]` — the client's fetch table.
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
@@ -114,9 +124,6 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             asset: hom-lsp-macos-arm64
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            asset: hom-lsp-macos-amd64
     steps:
       - uses: actions/checkout@v6
         with:
@@ -126,6 +133,14 @@ jobs:
         uses: dtolnay/rust-toolchain@1.99.0
         with:
           targets: ${{ matrix.target }}
+
+      # Second target for the cross-build. Kept as its own step rather than
+      # folded into the matrix value so the non-macOS legs stay single-target.
+      - name: Install Rust (macOS amd64 target)
+        if: matrix.os == 'macos-latest'
+        uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          targets: x86_64-apple-darwin
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
@@ -140,6 +155,13 @@ jobs:
           # that edit ever left the lock inconsistent, this fails the release
           # instead of cargo silently repairing it at build time.
           cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Build Server (macOS amd64)
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: |
+          cd server
+          cargo build --release --locked --target x86_64-apple-darwin
 
       - name: Smoke Test Server Startup
         if: matrix.target == 'x86_64-pc-windows-msvc'
@@ -200,4 +222,15 @@ jobs:
           path: |
             server/target/${{ matrix.target }}/release/hom-lsp
             server/target/${{ matrix.target }}/release/hom-lsp.exe
+          if-no-files-found: error
+
+      # Second artifact from the same macOS job. The name matches what
+      # create-release/packaging download (`hom-lsp-macos-amd64`), so merging
+      # the two matrix entries changed no downstream path.
+      - name: Upload macOS amd64 Binary
+        if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v7
+        with:
+          name: hom-lsp-macos-amd64
+          path: server/target/x86_64-apple-darwin/release/hom-lsp
           if-no-files-found: error
