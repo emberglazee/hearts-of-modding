@@ -217,6 +217,7 @@ impl LanguageServer for Backend {
                 document_symbol_provider: Some(OneOf::Left(true)),
                 workspace_symbol_provider: Some(OneOf::Left(true)),
                 call_hierarchy_provider: Some(CallHierarchyServerCapability::Simple(true)),
+                inlay_hint_provider: Some(OneOf::Left(true)),
                 rename_provider: Some(OneOf::Right(RenameOptions {
                     prepare_provider: Some(true),
                     work_done_progress_options: WorkDoneProgressOptions::default(),
@@ -1267,6 +1268,28 @@ impl LanguageServer for Backend {
                     _ => Ok(None),
                 }
             }
+            _ => Ok(None),
+        }
+    }
+
+    /// Inlay hints: the implicit `GFX_idea_` prefix on idea pictures.
+    ///
+    /// Only an ideas document has an implicit sprite prefix, so every other
+    /// file answers with no hints before any parsing.
+    async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
+        let _guard = self.processing_guard();
+        let uri = params.text_document.uri.to_string();
+        if !self
+            .file_category_names(&uri)
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case("Ideas"))
+        {
+            return Ok(None);
+        }
+        match self.get_or_parse_ast(&uri).await {
+            Some((script, _)) => Ok(Some(
+                crate::lsp::inlay_hint_handler::idea_picture_prefix_hints(&script, &params.range),
+            )),
             _ => Ok(None),
         }
     }

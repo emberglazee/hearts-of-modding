@@ -11,6 +11,10 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Field documentation for ideas, characters, order-of-battle units and state history.** Keys like `picture`, `portraits`, `division_names_group` and `victory_points` now highlight as documented fields of their block and describe themselves on hover.
 
+- **An idea's `picture` value now highlights as the sprite it loads.**
+
+- **The implicit `GFX_idea_` prefix on an idea picture is drawn as an inlay hint.** A bare name shows the prefix in front of it without editing the file, and `editor.inlayHints.enabled` turns the hint off.
+
 ### 🩹 Fixed
 
 - **A victory point that names a province outside its state is now reported for every entry, not only the last one.** It is a warning rather than a hint, and it names the state that owns the province.

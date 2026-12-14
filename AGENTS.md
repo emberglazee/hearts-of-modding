@@ -61,6 +61,7 @@ server/src/
 │   ├── mod.rs
 │   ├── handler.rs        # impl LanguageServer for Backend — all LSP protocol handlers
 │   ├── semantic_tokens.rs # Context-aware highlighting (script, .yml loc, .csv map files)
+│   ├── inlay_hint_handler.rs # Inlay hints (implicit `GFX_idea_` prefix on idea pictures)
 │   ├── hover_handler.rs  # Hover docs (achievement/event/variable/scope context)
 │   ├── completion_handler.rs  # Completion logic for script and localization
 │   ├── code_action_handler.rs # Code actions (formatting, validation fixes)

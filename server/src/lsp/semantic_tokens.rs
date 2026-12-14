@@ -251,6 +251,24 @@ fn resolve_entity_kind<'a>(ctx: &'a SemanticTokenContext, name: &str) -> Option<
     None
 }
 
+/// Does an idea `picture` value name a sprite the scanners actually saw?
+///
+/// The value is not a definition reference — the engine prepends
+/// [`crate::rules::sprites::IDEA_PICTURE_PREFIX`] and loads the resulting
+/// sprite, so the answer comes from the sprite registry, not from the idea
+/// registry. Exact-name lookup only: the validator additionally accepts a
+/// `GFX_idea_<name>_<graphical_culture_2d>` variant, and paying a full sprite
+/// scan per value on every keystroke is not worth a case that leaves the value
+/// a String token (the fallback colour is the same one an unresolved entity
+/// gets).
+fn resolve_idea_picture_sprite(ctx: &SemanticTokenContext, value: &str) -> bool {
+    if value.contains('[') || value.contains(']') {
+        return false;
+    }
+    let lookup = crate::rules::sprites::idea_picture_sprite_name(value);
+    matches!(resolve_entity_kind(ctx, &lookup), Some(EntityKind::Sprite))
+}
+
 /// Collect the file-wide variables of one document — the `@name = <scalar>`
 /// definitions.
 ///
@@ -1225,6 +1243,28 @@ fn push_value_tokens(
                     start: val_start,
                     length: val_len,
                     token_type: TokenType::EnumMember as u32,
+                });
+            } else if parent_key.is_some_and(|p| p.eq_ignore_ascii_case("picture"))
+                && ctx
+                    .file_categories
+                    .iter()
+                    .any(|c| c.eq_ignore_ascii_case("Ideas"))
+                && resolve_idea_picture_sprite(ctx, s)
+            {
+                // An idea's `picture = <name>` is a SPRITE reference, not an
+                // entity reference: the engine resolves it through the prefix
+                // rule in `rules::sprites` and loads that sprite. Falling
+                // through to the entity lookup made the colour depend on
+                // whether some *other* definition happened to share the name:
+                // `picture = FKE_command_office` coloured as the idea of that
+                // id, while a name that resolves only to a sprite stayed a
+                // plain String. The container decides, so in an ideas file a
+                // `picture` value gets the asset token once the sprite exists.
+                tokens.push(RawToken {
+                    line: val_line,
+                    start: val_start,
+                    length: val_len,
+                    token_type: TokenType::Property as u32,
                 });
             } else if ctx.keywords.contains(s) {
                 tokens.push(RawToken {
@@ -3256,6 +3296,146 @@ is_in_array = { faction_members = THIS }
             panic!("expected tokens");
         };
         decode_script_tokens(content, &t.data)
+    }
+
+    /// Helper: like [`collect_script_tokens`], with entity names pre-seeded.
+    ///
+    /// Sprites live in `entity_names` under their `GFX_` name as
+    /// `EntityKind::Sprite` — the same map `update_entity_token_context`
+    /// builds from the scanners.
+    fn collect_script_tokens_with_entities(
+        content: &str,
+        cats: &[&'static str],
+        entities: &[(&str, crate::data::entity_lookup::EntityKind)],
+    ) -> Vec<(u32, String, String)> {
+        use crate::parser::parser::parse_script;
+        let (script, _) = parse_script(content);
+        let names: HashMap<String, crate::data::entity_lookup::EntityKind> =
+            entities.iter().map(|(n, k)| (n.to_string(), *k)).collect();
+        let ctx = SemanticTokenContext::new(Arc::new(HashSet::new()), Arc::new(names))
+            .with_file_categories(cats.to_vec());
+        let SemanticTokensResult::Tokens(t) = get_semantic_tokens(&script, &ctx) else {
+            panic!("expected tokens");
+        };
+        decode_script_tokens(content, &t.data)
+    }
+
+    #[test]
+    fn test_idea_picture_value_highlights_as_sprite() {
+        // An idea `picture` is a sprite reference resolved through
+        // `GFX_idea_<value>`. Before this, `FKE_command_office` coloured as
+        // the *idea* of that id (the name collides), while a value that only
+        // names a sprite (`TWN_pic`, `FRA_scw_…_focus`) stayed plain String.
+        use crate::data::entity_lookup::EntityKind;
+        let content = "\
+ideas = {
+    country = {
+        A = {
+            picture = TWN_pic
+        }
+        B = {
+            picture = FKE_command_office
+        }
+        C = {
+            picture = FRA_scw_intervention_republicans_focus
+        }
+        D = {
+            picture = THO_crusaders
+        }
+        E = {
+            picture = GFX_idea_explicit_sprite
+        }
+    }
+}
+";
+        let toks = collect_script_tokens_with_entities(
+            content,
+            &["Ideas"],
+            &[
+                ("GFX_idea_TWN_pic", EntityKind::Sprite),
+                (
+                    "GFX_idea_FRA_scw_intervention_republicans_focus",
+                    EntityKind::Sprite,
+                ),
+                ("GFX_idea_explicit_sprite", EntityKind::Sprite),
+                // The same name is also an idea: the sprite reference wins.
+                ("FKE_command_office", EntityKind::Idea),
+                ("GFX_idea_FKE_command_office", EntityKind::Sprite),
+            ],
+        );
+        for (line, value) in [
+            (3u32, "TWN_pic"),
+            (6, "FKE_command_office"),
+            (9, "FRA_scw_intervention_republicans_focus"),
+            (15, "GFX_idea_explicit_sprite"),
+        ] {
+            assert!(
+                toks.iter()
+                    .any(|(l, t, ty)| *l == line && t == value && ty == "property"),
+                "{value} must highlight as a sprite (property), got {toks:#?}"
+            );
+        }
+        // A value with no sprite behind it keeps the fallback colour: the
+        // highlighter must not claim an asset that does not exist.
+        assert!(
+            toks.iter()
+                .any(|(l, t, ty)| *l == 12 && t == "THO_crusaders" && ty == "string"),
+            "unresolved picture stays a string, got {toks:#?}"
+        );
+    }
+
+    #[test]
+    fn test_idea_picture_rule_is_scoped_to_ideas_files() {
+        // Control: outside an ideas document `picture` has no idea semantics,
+        // so the sprite registry is never consulted — the same value colours
+        // as the entity it names.
+        use crate::data::entity_lookup::EntityKind;
+        let content = "\
+some_block = {
+    picture = FKE_command_office
+}
+";
+        let toks = collect_script_tokens_with_entities(
+            content,
+            &[],
+            &[
+                ("FKE_command_office", EntityKind::Idea),
+                ("GFX_idea_FKE_command_office", EntityKind::Sprite),
+            ],
+        );
+        assert!(
+            toks.iter()
+                .any(|(l, t, ty)| *l == 1 && t == "FKE_command_office" && ty == "class"),
+            "without the Ideas category the value must not be a sprite token, got {toks:#?}"
+        );
+    }
+
+    #[test]
+    fn test_dynamic_idea_picture_is_not_highlighted_as_sprite() {
+        // A sprite name built from loc (`[GetX]`) cannot be resolved statically,
+        // so it must not be claimed as an asset reference.
+        use crate::data::entity_lookup::EntityKind;
+        let content = "\
+ideas = {
+    country = {
+        A = {
+            picture = GFX_[GetPictureName]
+        }
+    }
+}
+";
+        let toks = collect_script_tokens_with_entities(
+            content,
+            &["Ideas"],
+            // The name the prefix rule would build if brackets were not
+            // rejected — seeded so the guard is what the assertion measures.
+            &[("GFX_idea_GFX_[GetPictureName]", EntityKind::Sprite)],
+        );
+        assert!(
+            toks.iter()
+                .any(|(l, t, ty)| *l == 3 && t == "GFX_[GetPictureName]" && ty == "string"),
+            "dynamic picture name stays a string, got {toks:#?}"
+        );
     }
 
     #[test]
