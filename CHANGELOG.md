@@ -15,15 +15,17 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **The implicit `GFX_idea_` prefix on an idea picture is drawn as an inlay hint.** A bare name shows the prefix in front of it without editing the file, and `editor.inlayHints.enabled` turns the hint off.
 
-- **An `on_actions` hook whose effect is not wrapped in `effect = { … }` is now reported as HOM6007.** The engine logs `Unexpected token` for the bare effect and drops the whole file, so no hook in it fires, and the editor used to stay silent.
+- **An `on_actions` hook whose effect is not wrapped in `effect = { ... }` is now reported as HOM6007.** The engine logs `Unexpected token` for the bare effect and drops the whole file, so no hook in it fires, and the editor used to stay silent.
 
 ### 🔧 Changed
 
 - **HOM002a on an idea picture now names the prefix rule.** The message says the value is loaded as `GFX_idea_<value>` and that the raw name is never tried, so `picture = GFX_something` reads as the miss it is.
 
+- **HOM2001 (VP province not being in the state's province list) is now a warning rather than a hint, and now mentions which state the province belongs to.**
+
 ### 🩹 Fixed
 
-- **A victory point that names a province outside its state is now reported for every entry, not only the last one.** It is a warning rather than a hint, and it names the state that owns the province.
+- **HOM2001: A victory point that names a province outside its state is now reported for every entry, not only the last one.**
 
 - **`naval_base` now highlights like every other building in a state's `buildings = { }` block, while inside a fleet it is the documented home-port field.** The name was a hardcoded Order-of-Battle keyword, so that meaning took priority everywhere and it did not match `naval_headquarters` in the same block.
 
@@ -33,9 +35,9 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Completion and scope checks inside iterator blocks now use the block's own scope.** Inside `any_other_country` in a state context, completions offered state triggers instead of country ones. No more HOM004 on `unit_leader_event` fired from a character block, `character_list_tooltip` limits, `any_operative_leader` bodies, collection-element iterators, or `any_country_with_core`.
 
-- **Renaming a definition such as an idea id no longer blanks its highlighting until you switch tabs and back.** The new name colours as soon as you stop typing, without needing a save, a rescan, or an undo.
+- **Renaming a definition such as an idea id no longer blanks its highlighting until you switch tabs and back.**
 
-- **Definitions that exist only in an unsaved buffer now appear in completion.** Renaming or adding one no longer waits for the file to be saved before suggestions include it.
+- **Definitions that exist only in an unsaved buffer now appear in completion.**
 
 ## [v0.34.1] - 2026-12-13
 
