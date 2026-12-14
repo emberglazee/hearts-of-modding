@@ -46,6 +46,17 @@ fn to_range(span: Span) -> Range {
     }
 }
 
+/// True when `s` ends in an ODD run of backslashes, i.e. a quote immediately
+/// after it is escaped.
+///
+/// Counting the run matters: `\"` escapes the quote, while `\\"` is a literal
+/// backslash followed by the terminating quote. Testing only the last char
+/// treated every value ending in a backslash as still inside the string, so
+/// the parser consumed the closing quote, the newline and the next entry.
+fn ends_with_escaping_backslash(s: &str) -> bool {
+    s.bytes().rev().take_while(|b| *b == b'\\').count() % 2 == 1
+}
+
 pub fn validate_unescaped_quotes_in_file(input: &str) -> Vec<LocDiagnostic> {
     let mut diagnostics = Vec::new();
     let content_without_bom = input.strip_prefix('\u{feff}').unwrap_or(input);
@@ -61,12 +72,10 @@ pub fn validate_unescaped_quotes_in_file(input: &str) -> Vec<LocDiagnostic> {
         let line_no_comment = &line[..comment_start];
 
         let mut unescaped_quote_indices = Vec::new();
-        let mut prev_char = '\0';
         for (i, c) in line_no_comment.char_indices() {
-            if c == '"' && prev_char != '\\' {
+            if c == '"' && !ends_with_escaping_backslash(&line_no_comment[..i]) {
                 unescaped_quote_indices.push(i);
             }
-            prev_char = c;
         }
 
         // In HOI4 loc, we expect exactly 2 unescaped quotes (start and end)
@@ -804,8 +813,10 @@ fn parse_loc_entry<'a>(input: Span<'a>, path: &'a str) -> IResult<Span<'a>, LocE
             Ok((after_quote, before_quote)) => {
                 value.push_str(before_quote.fragment());
 
-                // Check if the quote is escaped
-                if value.ends_with('\\') {
+                // Check if the quote is escaped. Only an odd run of
+                // backslashes escapes it; a value ending in `\\` is a literal
+                // backslash and this quote terminates the entry.
+                if ends_with_escaping_backslash(&value) {
                     // It's an escaped quote, include it and continue
                     value.push('"');
                     current = after_quote;
