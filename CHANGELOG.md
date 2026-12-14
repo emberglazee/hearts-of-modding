@@ -11,6 +11,12 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Code folding for script, localization and map CSV files.** Braces fold a block while keeping its closing brace visible, runs of two or more comments fold as comments, and `###` section banners fold through the next banner. Localization files also fold the whole language block under the `l_<language>:` line.
 
+### 🩹 Fixed
+
+- **A state category, resource or building name that differs from its definition only in letter case now shows a HINT (HOM5020) instead of an unknown-name warning.** The game accepts any casing, and the hint names the definition's spelling with a quick fix to adopt it.
+
+- **The dynamic country tag warnings no longer share their codes with the state category and resource checks.** They are HOM4007 and HOM4008.
+
 ## [v0.35.0] - 2026-12-14
 
 ### ✨ Added

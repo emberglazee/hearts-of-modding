@@ -93,6 +93,13 @@ pub const IDEA_CASE_MISMATCH: &str = "HOM4004";
 pub const RESERVED_COUNTRY_TAG: &str = "HOM4005";
 /// Texture file referenced by a .gfx/.gui texturefile = does not exist.
 pub const TEXTURE_FILE_NOT_FOUND: &str = "HOM4006";
+// ── Country tag count heuristics (HOM4007–HOM4008) ──
+// (Previously hardcoded to "HOM5001"/"HOM5002", which collide with
+// UNKNOWN_STATE_CATEGORY / UNKNOWN_RESOURCE in rules/state_definitions.rs.)
+/// No dynamic country tags defined — civil wars have no dynamic-tag pool.
+pub const NO_DYNAMIC_COUNTRY_TAGS: &str = "HOM4007";
+/// Few dynamic country tags relative to static tags.
+pub const FEW_DYNAMIC_COUNTRY_TAGS: &str = "HOM4008";
 pub const UNKNOWN_STATE_CATEGORY: &str = "HOM5001";
 pub const UNKNOWN_RESOURCE: &str = "HOM5002";
 pub const UNKNOWN_BUILDING: &str = "HOM5003";
@@ -115,6 +122,17 @@ pub const UNKNOWN_FOCUS_SEARCH_FILTER: &str = "HOM5010";
 /// Beyond this the value integer-overflows. ERROR: the focus duration wraps
 /// instead of extending. Empirically verified (user probe mod).
 pub const FOCUS_COST_EXCEEDS_MAX: &str = "HOM5011";
+
+// ── State definition names (HOM5020) ──
+// HOM5012–HOM5019 are reserved for game-rule validation (see
+// docs/superpowers/specs/2026-09-18-game-rules-design.md), so this one takes
+// the next free number.
+/// A state-definition name (state category, resource, building) differs in
+/// case from its definition. The engine is case-insensitive for identifiers
+/// (verified in-game: `HoM_coal = 1` in a state's resources block reads as
+/// `hom_coal`), so the name still resolves — this is a HINT, not an unknown
+/// WARNING. `data` carries the canonical spelling for the quick fix.
+pub const STATE_DEFINITION_CASE_MISMATCH: &str = "HOM5020";
 
 // ── Syntax validation (HOM6000–HOM6004) ──
 /// Block implicitly closed at end-of-file (Clausewitz engine accepts this)

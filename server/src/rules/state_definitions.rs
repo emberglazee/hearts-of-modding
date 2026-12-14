@@ -33,28 +33,40 @@ impl ValidationRule for StateDefinitionRule {
         // state_category = <value> — validate value is known
         if key_lower == "state_category" {
             if let Some(value_str) = extract_string_value(&ass.value, ctx.source) {
-                if !ctx.state_categories.is_empty() && !ctx.state_categories.contains_key(value_str)
-                {
-                    let known = format_known_list(ctx.state_categories);
-                    diags.push(Diagnostic {
-                        range: ctx.range(&ass.value.range),
-                        severity: Some(DiagnosticSeverity::WARNING),
-                        message: format!(
-                            "Unknown state category '{}'{}",
-                            value_str,
-                            if known.is_empty() {
-                                String::new()
-                            } else {
-                                format!(". Known: {}", known)
-                            },
-                        ),
-                        code: Some(NumberOrString::String(
-                            crate::validation::advanced_validation::UNKNOWN_STATE_CATEGORY
-                                .to_string(),
-                        )),
-                        source: Some("Hearts of Modding".to_string()),
-                        ..Default::default()
-                    });
+                if !ctx.state_categories.is_empty() {
+                    match lookup_definition_name(ctx.state_categories, value_str) {
+                        NameLookup::Exact => {}
+                        NameLookup::CaseMismatch(canonical) => {
+                            diags.push(case_mismatch_hint(
+                                ctx.range(&ass.value.range),
+                                "state category",
+                                value_str,
+                                &canonical,
+                            ));
+                        }
+                        NameLookup::Unknown => {
+                            let known = format_known_list(ctx.state_categories);
+                            diags.push(Diagnostic {
+                                range: ctx.range(&ass.value.range),
+                                severity: Some(DiagnosticSeverity::WARNING),
+                                message: format!(
+                                    "Unknown state category '{}'{}",
+                                    value_str,
+                                    if known.is_empty() {
+                                        String::new()
+                                    } else {
+                                        format!(". Known: {}", known)
+                                    },
+                                ),
+                                code: Some(NumberOrString::String(
+                                    crate::validation::advanced_validation::UNKNOWN_STATE_CATEGORY
+                                        .to_string(),
+                                )),
+                                source: Some("Hearts of Modding".to_string()),
+                                ..Default::default()
+                            });
+                        }
+                    }
                 }
             }
             return;
@@ -100,22 +112,34 @@ impl ValidationRule for StateDefinitionRule {
                                     ctx.range_mapper,
                                 );
                             }
-                        } else {
+                        } else if !ctx.buildings.is_empty() {
                             // State-level building: infrastructure = 2
-                            if !ctx.buildings.is_empty() && !ctx.buildings.contains_key(key) {
-                                diags.push(Diagnostic {
-                                    range: ctx.range(&inner_ass.key_range),
-                                    severity: Some(DiagnosticSeverity::WARNING),
-                                    message: format!(
-                                        "Unknown building '{}'. buildings are defined in common/buildings/*.txt",
+                            match lookup_definition_name(ctx.buildings, key) {
+                                NameLookup::Exact => {}
+                                NameLookup::CaseMismatch(canonical) => {
+                                    diags.push(case_mismatch_hint(
+                                        ctx.range(&inner_ass.key_range),
+                                        "building",
                                         key,
-                                    ),
-                                    code: Some(NumberOrString::String(
-                                        crate::validation::advanced_validation::UNKNOWN_BUILDING.to_string(),
-                                    )),
-                                    source: Some("Hearts of Modding".to_string()),
-                                    ..Default::default()
-                                });
+                                        &canonical,
+                                    ));
+                                }
+                                NameLookup::Unknown => {
+                                    diags.push(Diagnostic {
+                                        range: ctx.range(&inner_ass.key_range),
+                                        severity: Some(DiagnosticSeverity::WARNING),
+                                        message: format!(
+                                            "Unknown building '{}'. buildings are defined in common/buildings/*.txt",
+                                            key,
+                                        ),
+                                        code: Some(NumberOrString::String(
+                                            crate::validation::advanced_validation::UNKNOWN_BUILDING
+                                                .to_string(),
+                                        )),
+                                        source: Some("Hearts of Modding".to_string()),
+                                        ..Default::default()
+                                    });
+                                }
                             }
                         }
                     }
@@ -132,6 +156,10 @@ fn extract_string_value<'a>(val: &'a ast::NodeedValue, source: &'a str) -> Optio
 }
 
 /// Check that every assignment key in `entries` exists in the DashMap.
+///
+/// A name that matches a definition only by case is NOT unknown: HOI4
+/// identifiers are case-insensitive (in-game verified), so it resolves and
+/// gets a HINT with the canonical spelling instead of a WARNING.
 fn validate_keys_in_dashmap<T>(
     entries: &[ast::Entry],
     map: &DashMap<InternedStr, T>,
@@ -148,20 +176,88 @@ fn validate_keys_in_dashmap<T>(
     for entry in entries {
         if let ast::Entry::Assignment(ass) = entry {
             let name = ass.key_text(source);
-            if !map.contains_key(name) {
-                diags.push(Diagnostic {
-                    range: range.range(&ass.key_range),
-                    severity: Some(DiagnosticSeverity::WARNING),
-                    message: format!(
-                        "Unknown {} '{}'. {}s are defined in {}",
-                        entity_type, name, entity_type, source_hint,
-                    ),
-                    code: Some(NumberOrString::String(error_code.to_string())),
-                    source: Some("Hearts of Modding".to_string()),
-                    ..Default::default()
-                });
+            match lookup_definition_name(map, name) {
+                NameLookup::Exact => {}
+                NameLookup::CaseMismatch(canonical) => {
+                    diags.push(case_mismatch_hint(
+                        range.range(&ass.key_range),
+                        entity_type,
+                        name,
+                        &canonical,
+                    ));
+                }
+                NameLookup::Unknown => {
+                    diags.push(Diagnostic {
+                        range: range.range(&ass.key_range),
+                        severity: Some(DiagnosticSeverity::WARNING),
+                        message: format!(
+                            "Unknown {} '{}'. {}s are defined in {}",
+                            entity_type, name, entity_type, source_hint,
+                        ),
+                        code: Some(NumberOrString::String(error_code.to_string())),
+                        source: Some("Hearts of Modding".to_string()),
+                        ..Default::default()
+                    });
+                }
             }
         }
+    }
+}
+
+/// How a written name resolves against a scanned definitions map.
+///
+/// The engine resolves identifiers case-insensitively (verified in-game:
+/// `HoM_coal = 1` in a state's `resources` block reads as `hom_coal`), so a
+/// name differing from its definition only in letter case still works — that
+/// is a HINT (normalize the casing), not an unknown-name WARNING.
+enum NameLookup {
+    /// Defined with exactly this casing — canonical, nothing to report.
+    Exact,
+    /// Defined with different letter case; holds the canonical spelling.
+    CaseMismatch(String),
+    /// No definition in any casing.
+    Unknown,
+}
+
+fn lookup_definition_name<T>(map: &DashMap<InternedStr, T>, name: &str) -> NameLookup {
+    if map.contains_key(name) {
+        return NameLookup::Exact;
+    }
+    for entry in map.iter() {
+        if entry.key().eq_ignore_ascii_case(name) {
+            return NameLookup::CaseMismatch(entry.key().to_string());
+        }
+    }
+    NameLookup::Unknown
+}
+
+/// HINT for a name that resolves only case-insensitively. `data` carries the
+/// canonical spelling so the code action can offer a one-click normalization
+/// (same contract as HOM4004 / HOM3007).
+fn case_mismatch_hint(
+    range: tower_lsp_server::ls_types::Range,
+    entity_type: &str,
+    name: &str,
+    canonical: &str,
+) -> Diagnostic {
+    let mut chars = entity_type.chars();
+    let label = match chars.next() {
+        Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+        None => String::new(),
+    };
+    Diagnostic {
+        range,
+        severity: Some(DiagnosticSeverity::HINT),
+        message: format!(
+            "{} '{}' differs in case from its definition '{}'. This still works (HOI4 is case-insensitive here), but keeping the same casing is recommended.",
+            label, name, canonical
+        ),
+        code: Some(NumberOrString::String(
+            crate::validation::advanced_validation::STATE_DEFINITION_CASE_MISMATCH.to_string(),
+        )),
+        data: Some(serde_json::Value::String(canonical.to_string())),
+        source: Some("Hearts of Modding".to_string()),
+        ..Default::default()
     }
 }
 
@@ -752,6 +848,105 @@ mod tests {
             diags.is_empty(),
             "vanilla-shaped must be clean: {:?}",
             diags
+        );
+    }
+
+    // ── HOM5020: case-insensitive names (the engine resolves any casing) ──
+    fn rule_diags(ctx: &crate::test_support::TestCtx, input: &str) -> Vec<Diagnostic> {
+        let rules: Vec<Box<dyn crate::rules::ValidationRule>> = vec![Box::new(StateDefinitionRule)];
+        ctx.walk(input, STATE_URI, Scope::Global, rules, vec![])
+    }
+
+    fn definition_seed() -> crate::test_support::TestCtx {
+        crate::test_support::TestCtx::new()
+            .with_file(
+                "/mod/common/resources/00_resources.txt",
+                "resources = { hom_coal = { icon_frame = 1 } wood = { icon_frame = 5 } }",
+            )
+            .with_file(
+                "/mod/common/state_category/00_state_categories.txt",
+                "state_categories = { pastoral = { local_building_slots = 2 } }",
+            )
+            .with_buildings(&[("industrial_complex", Some(5), false)])
+    }
+
+    fn code_of(d: &Diagnostic) -> &str {
+        match &d.code {
+            Some(NumberOrString::String(s)) => s.as_str(),
+            _ => "",
+        }
+    }
+
+    #[test]
+    fn test_resource_case_mismatch_hint_not_unknown() {
+        let ctx = definition_seed();
+        let diags = rule_diags(&ctx, "state = { id = 1 resources = { HoM_coal = 1 } }");
+        assert_eq!(diags.len(), 1, "one hint only: {:?}", diags);
+        assert_eq!(code_of(&diags[0]), "HOM5020");
+        assert_eq!(diags[0].severity, Some(DiagnosticSeverity::HINT));
+        assert_eq!(
+            diags[0].data.as_ref().and_then(|v| v.as_str()),
+            Some("hom_coal"),
+            "HINT carries the canonical spelling for the quick fix"
+        );
+        assert!(diags[0].message.contains("HoM_coal"));
+        assert!(diags[0].message.contains("hom_coal"));
+
+        // Control: exact casing is silent.
+        let exact = rule_diags(&ctx, "state = { id = 1 resources = { hom_coal = 1 } }");
+        assert!(exact.is_empty(), "exact casing must be silent: {:?}", exact);
+
+        // Control: a name matching in no casing is still a HOM5002 WARNING.
+        let unknown = rule_diags(&ctx, "state = { id = 1 resources = { coal = 1 } }");
+        assert_eq!(unknown.len(), 1, "unknown resource: {:?}", unknown);
+        assert_eq!(code_of(&unknown[0]), "HOM5002");
+        assert_eq!(unknown[0].severity, Some(DiagnosticSeverity::WARNING));
+    }
+
+    #[test]
+    fn test_state_category_case_mismatch_hint_not_unknown() {
+        let ctx = definition_seed();
+        let diags = rule_diags(&ctx, "state = { state_category = Pastoral }");
+        assert_eq!(diags.len(), 1, "one hint only: {:?}", diags);
+        assert_eq!(code_of(&diags[0]), "HOM5020");
+        assert_eq!(diags[0].severity, Some(DiagnosticSeverity::HINT));
+        assert_eq!(
+            diags[0].data.as_ref().and_then(|v| v.as_str()),
+            Some("pastoral")
+        );
+
+        let unknown = rule_diags(&ctx, "state = { state_category = wastelandx }");
+        assert!(
+            unknown.iter().any(|d| code_of(d) == "HOM5001"
+                && d.severity == Some(DiagnosticSeverity::WARNING)),
+            "unknown category stays a warning: {:?}",
+            unknown
+        );
+    }
+
+    #[test]
+    fn test_building_case_mismatch_hint_not_unknown() {
+        let ctx = definition_seed();
+        let diags = rule_diags(
+            &ctx,
+            "state = { id = 1 history = { buildings = { Industrial_Complex = 1 } } }",
+        );
+        assert_eq!(diags.len(), 1, "one hint only: {:?}", diags);
+        assert_eq!(code_of(&diags[0]), "HOM5020");
+        assert_eq!(diags[0].severity, Some(DiagnosticSeverity::HINT));
+        assert_eq!(
+            diags[0].data.as_ref().and_then(|v| v.as_str()),
+            Some("industrial_complex")
+        );
+
+        let unknown = rule_diags(
+            &ctx,
+            "state = { id = 1 history = { buildings = { mystery_bldg = 1 } } }",
+        );
+        assert!(
+            unknown.iter().any(|d| code_of(d) == "HOM5003"),
+            "unknown building stays a warning: {:?}",
+            unknown
         );
     }
 }

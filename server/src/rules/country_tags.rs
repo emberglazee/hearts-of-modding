@@ -215,7 +215,9 @@ impl ValidationRule for CountryTagRule {
                 }),
                 severity: Some(DiagnosticSeverity::WARNING),
                 message: "No dynamic country tags defined. Civil wars will fail for lack of dynamic tags, potentially causing a crash.".to_string(),
-                code: Some(NumberOrString::String("HOM5001".to_string())),
+                code: Some(NumberOrString::String(
+                    crate::validation::advanced_validation::NO_DYNAMIC_COUNTRY_TAGS.to_string(),
+                )),
                 source: Some("Hearts of Modding".to_string()),
                 ..Default::default()
             });
@@ -232,7 +234,9 @@ impl ValidationRule for CountryTagRule {
                     "Only {} dynamic tags for {} static tags. Consider adding more dynamic tags for civil wars.",
                     dynamic_count, static_count
                 ),
-                code: Some(NumberOrString::String("HOM5002".to_string())),
+                code: Some(NumberOrString::String(
+                    crate::validation::advanced_validation::FEW_DYNAMIC_COUNTRY_TAGS.to_string(),
+                )),
                 source: Some("Hearts of Modding".to_string()),
                 ..Default::default()
             });

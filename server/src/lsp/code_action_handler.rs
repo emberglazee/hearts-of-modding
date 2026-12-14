@@ -123,6 +123,33 @@ impl Backend {
                             is_preferred: Some(true),
                             ..Default::default()
                         }));
+                    } else if code
+                        == crate::validation::advanced_validation::STATE_DEFINITION_CASE_MISMATCH
+                    {
+                        // State definition name (resource, state category,
+                        // building) differs in case from its definition. The
+                        // engine accepts both, so just normalize to the
+                        // canonical casing stored in `data`.
+                        let mut changes = HashMap::new();
+                        changes.insert(
+                            params.text_document.uri.clone(),
+                            vec![TextEdit {
+                                range: diagnostic.range,
+                                new_text: target_casing.to_string(),
+                            }],
+                        );
+
+                        actions.push(CodeActionOrCommand::CodeAction(CodeAction {
+                            title: format!("Change to canonical casing: '{}'", target_casing),
+                            kind: Some(CodeActionKind::QUICKFIX),
+                            edit: Some(WorkspaceEdit {
+                                changes: Some(changes),
+                                ..Default::default()
+                            }),
+                            diagnostics: Some(vec![diagnostic.clone()]),
+                            is_preferred: Some(true),
+                            ..Default::default()
+                        }));
                     } else if code == "HOM3023" {
                         // Sub-ideology in an ideology-group-only slot —
                         // replace it with the parent group stored in `data`.
