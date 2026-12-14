@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use arc_swap::ArcSwap;
@@ -210,11 +210,15 @@ pub(crate) struct Backend {
     /// of the inner value) without iterating all scanner DashMaps on every keystroke.
     pub(crate) entity_token_context: ArcSwap<HashMap<String, entity_lookup::EntityKind>>,
     /// Prebuilt completion catalogue for scanner-derived entities (scripted
-    /// triggers, ideologies, traits, sprites, characters, music/sounds, etc.),
-    /// rebuilt whenever [`update_entity_token_context`] runs (after scans). The
-    /// completion handler clones this Arc per request instead of iterating ~20
-    /// DashMaps and rebuilding CompletionItems on every keystroke.
+    /// triggers, ideologies, traits, sprites, characters, music/sounds, etc.).
+    /// [`update_entity_token_context`] only marks it dirty — rebuilding it is
+    /// deferred to the next completion request via
+    /// [`ensure_completion_entity_cache`], so an edit burst pays for the entity
+    /// map the semantic tokens need and not for a catalogue nobody asked for.
     pub(crate) completion_entity_cache: ArcSwap<Vec<tower_lsp_server::ls_types::CompletionItem>>,
+    /// Set when scanner-derived data changes and the completion catalogue above
+    /// must be rebuilt before its next use.
+    pub(crate) completion_cache_dirty: AtomicBool,
     /// URIs with outstanding non-empty diagnostics published by the last
     /// workspace scan. The next scan publishes `[]` for members that come back
     /// clean — or vanish from the scan entirely (deleted/unreadable) — so
@@ -265,6 +269,7 @@ impl Backend {
             token_keywords: ArcSwap::from_pointee((*base_keywords).clone()),
             entity_token_context: ArcSwap::from_pointee(HashMap::new()),
             completion_entity_cache: ArcSwap::from_pointee(Vec::new()),
+            completion_cache_dirty: AtomicBool::new(true),
             workspace_problem_uris: DashSet::new(),
         }
     }
@@ -1384,12 +1389,20 @@ impl Backend {
         .with_equipment_groups(Arc::new(equipment_groups))
     }
 
-    /// Refresh the entity name map from current scanner data.
+    /// Refresh the scanner-derived caches used by semantic tokens.
     ///
-    /// Call this after a full initial scan ([`crate::lsp::handler::Backend::initialized`])
-    /// or after any rescan triggered by [`crate::lsp::handler::Backend::did_change_watched_files`].
-    /// Without this, semantic tokens would continue using a stale entity context
-    /// (entities added or removed by rescans wouldn't be highlighted).
+    /// Call this after EVERY mutation of scanner data: the initial scan
+    /// ([`crate::lsp::handler::Backend::initialized`]), watched-file rescans
+    /// ([`crate::lsp::handler::Backend::did_change_watched_files`]), and the
+    /// incremental updates in `did_change` / `did_save`. Without the incremental
+    /// call sites, an entity defined or renamed in an unsaved buffer is missing
+    /// from the token context until some later scan — the new name renders
+    /// uncoloured, and undo restores the colour only because the stale map still
+    /// holds the old name.
+    ///
+    /// The completion catalogue is only invalidated here (rebuilt lazily on its
+    /// next request by [`ensure_completion_entity_cache`]); it is not needed for
+    /// tokens and rebuilding it measured twice the cost of everything else.
     pub(crate) fn update_entity_token_context(&self) {
         let lookup = entity_lookup::EntityLookup::new(&self.scanner_data);
         let mut names = lookup.entity_names();
@@ -1415,8 +1428,7 @@ impl Backend {
             // just stay String which is an acceptable false-negative.
         }
         self.entity_token_context.store(Arc::new(names));
-        self.completion_entity_cache
-            .store(Arc::new(self.build_completion_entity_cache()));
+        self.completion_cache_dirty.store(true, Ordering::Release);
 
         // Rebuild the full keyword set: base static keywords + dynamic
         // ideology-derived keywords (`<ideology>_drift`, `<ideology>_acceptance`,
@@ -1435,6 +1447,24 @@ impl Backend {
             keywords.insert(bk);
         }
         self.token_keywords.store(Arc::new(keywords));
+    }
+
+    /// Completion catalogue for scanner-derived entities, rebuilt on first use
+    /// after [`update_entity_token_context`] invalidated it.
+    ///
+    /// A racing pair of completion requests may both see the dirty flag; the
+    /// loser returns the previous catalogue for one request, which is fine for a
+    /// suggestion list. The next request after the rebuild gets the fresh one.
+    pub(crate) fn ensure_completion_entity_cache(
+        &self,
+    ) -> Arc<Vec<tower_lsp_server::ls_types::CompletionItem>> {
+        if self.completion_cache_dirty.swap(false, Ordering::AcqRel) {
+            let cache = Arc::new(self.build_completion_entity_cache());
+            self.completion_entity_cache.store(cache.clone());
+            cache
+        } else {
+            self.completion_entity_cache.load_full()
+        }
     }
 
     /// Rebuild the scanner-derived portion of the completion catalogue.

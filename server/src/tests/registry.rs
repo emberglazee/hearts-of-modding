@@ -521,3 +521,46 @@ fn test_incremental_updates_for_late_wired_registries() {
         );
     }
 }
+
+/// `update_scanner_data_from_ast` reports whether it touched any registry.
+///
+/// `did_change` uses that answer to decide whether the semantic-token entity
+/// context must be refreshed. A false negative leaves an entity renamed in an
+/// unsaved buffer uncoloured until some later scan; a false positive only costs
+/// a rebuild. Pin both directions: an AST-updated category answers true (and the
+/// rename actually lands), a category that is refreshed from raw text answers
+/// false.
+#[test]
+fn test_ast_update_reports_whether_scanner_data_changed() {
+    use crate::parser::parser::parse_script;
+    use crate::scanner::incremental_scanner::update_scanner_data_from_ast;
+
+    let data = ScannerData::new();
+    let path = "/mod/common/ideas/00_test.txt";
+
+    let (script, _) = parse_script("ideas = {\n    cat = {\n        IDEA_A = {}\n    }\n}\n");
+    assert!(
+        update_scanner_data_from_ast(&data, path, &script, "definition.csv"),
+        "an ideas file updates the ideas registry and must report true"
+    );
+    assert!(data.ideas.contains_key("IDEA_A"));
+
+    let (script, _) = parse_script("ideas = {\n    cat = {\n        IDEA_B = {}\n    }\n}\n");
+    assert!(
+        update_scanner_data_from_ast(&data, path, &script, "definition.csv"),
+        "renaming an idea updates the ideas registry and must report true"
+    );
+    assert!(data.ideas.contains_key("IDEA_B"));
+    assert!(!data.ideas.contains_key("IDEA_A"));
+
+    let (script, _) = parse_script("");
+    assert!(
+        !update_scanner_data_from_ast(
+            &data,
+            "/mod/localisation/english/test_l_english.yml",
+            &script,
+            "definition.csv"
+        ),
+        "localisation is refreshed from raw text, not by the AST updaters"
+    );
+}

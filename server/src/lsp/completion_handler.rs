@@ -804,7 +804,7 @@ impl Backend {
         if closed_namespace {
             return Ok(Some(CompletionResponse::Array(param_items)));
         }
-        let entity_items = self.completion_entity_cache.load_full();
+        let entity_items = self.ensure_completion_entity_cache();
         let total =
             param_items.len() + definition_items.len() + scope_items.len() + entity_items.len();
         items.reserve(total);

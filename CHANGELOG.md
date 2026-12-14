@@ -33,6 +33,10 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Completion and scope checks inside iterator blocks now use the block's own scope.** Inside `any_other_country` in a state context, completions offered state triggers instead of country ones. No more HOM004 on `unit_leader_event` fired from a character block, `character_list_tooltip` limits, `any_operative_leader` bodies, collection-element iterators, or `any_country_with_core`.
 
+- **Renaming a definition such as an idea id no longer blanks its highlighting until you switch tabs and back.** The new name colours as soon as you stop typing, without needing a save, a rescan, or an undo.
+
+- **Definitions that exist only in an unsaved buffer now appear in completion.** Renaming or adding one no longer waits for the file to be saved before suggestions include it.
+
 ## [v0.34.1] - 2026-12-13
 
 ### 🩹 Fixed

@@ -906,12 +906,20 @@ impl LanguageServer for Backend {
                     // Live-update scanner data from cached AST (no re-parse needed)
                     if let Some(file_path) = params.text_document.uri.to_file_path() {
                         let path_str = file_path.to_string_lossy().to_string();
-                        crate::scanner::incremental_scanner::update_scanner_data_from_ast(
-                            &self.scanner_data,
-                            &path_str,
-                            &script_for_scanner,
-                            &self.map_config_for_uri(&uri).definitions,
-                        );
+                        let scanner_updated =
+                            crate::scanner::incremental_scanner::update_scanner_data_from_ast(
+                                &self.scanner_data,
+                                &path_str,
+                                &script_for_scanner,
+                                &self.map_config_for_uri(&uri).definitions,
+                            );
+                        // Semantic tokens resolve entity names from a cache of the
+                        // scanner data; an edit that defines/removes/renames an
+                        // entity must refresh it here or the unsaved name stays
+                        // uncoloured until a scan-triggered refresh.
+                        if scanner_updated {
+                            self.update_entity_token_context();
+                        }
                     }
                 }
                 DocParse::Loc(outcome) => {
@@ -937,6 +945,9 @@ impl LanguageServer for Backend {
                         &text,
                         &definitions,
                     );
+                    // Province entities feed semantic tokens the same way; keep
+                    // the derived context in step with this incremental update.
+                    self.update_entity_token_context();
                 }
             }
         } // line-data fallthrough: still validate below
@@ -967,6 +978,10 @@ impl LanguageServer for Backend {
                 &content,
                 &self.map_config_for_uri(&uri_str).definitions,
             );
+            // Every scanner mutation must refresh the derived caches, not only
+            // the watched-file rescan path — otherwise an entity added or renamed
+            // on save keeps rendering with its pre-save colour/name.
+            self.update_entity_token_context();
         }
 
         // Parse on a blocking thread to avoid blocking the LSP event loop.

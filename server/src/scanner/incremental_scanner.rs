@@ -879,14 +879,19 @@ pub fn update_scanner_data_for_file(
 /// Update `ScannerData` from an already-parsed AST (used by `did_change` live updates).
 /// Skips categories that need raw text (localization, defines, country tags,
 /// and the line-data provinces csv, which refreshes from content instead).
+/// Returns true when at least one category was dispatched to the AST-based
+/// updaters — i.e. scanner data may have changed and derived caches (semantic
+/// token entity names, completion catalogue) need invalidating. Line/raw-text
+/// categories return false: they are refreshed by `update_scanner_data_for_file`.
 pub fn update_scanner_data_from_ast(
     scanner_data: &ScannerData,
     path_str: &str,
     script: &ast::Script,
     definitions_file: &str,
-) {
+) -> bool {
     let categories = classify_file(path_str, definitions_file);
 
+    let mut updated = false;
     for category in categories {
         match category {
             FileCategory::Localization
@@ -896,9 +901,13 @@ pub fn update_scanner_data_from_ast(
                 // These need raw text parsing — skip in live AST-based update
                 // (provinces refresh from content on did_change/did_save).
             }
-            _ => update_from_ast(scanner_data, path_str, script, category),
+            _ => {
+                update_from_ast(scanner_data, path_str, script, category);
+                updated = true;
+            }
         }
     }
+    updated
 }
 
 /// Dispatch a single category to the appropriate AST-based helper.
