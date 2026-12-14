@@ -5,6 +5,12 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 | ℹ️ | If the last version here is not released yet, it's still in development. |
 |----|:-------------------------------------------------------------------------|
 
+## [v0.34.2] - 2026-12-14
+
+### 🩹 Fixed
+
+- **A victory point that names a province outside its state is now reported for every entry, not only the last one.** It is a warning rather than a hint, and it names the state that owns the province.
+
 ## [v0.34.1] - 2026-12-13
 
 ### 🩹 Fixed
