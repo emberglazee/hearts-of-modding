@@ -9,13 +9,13 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 ### ✨ Added
 
-- **Field documentation for ideas, characters, order-of-battle units and state history.** Keys like `picture`, `portraits`, `division_names_group` and `victory_points` now highlight as documented fields of their block and describe themselves on hover; `naval_base` inside a fleet is one of those fields rather than a global keyword.
+- **Field documentation for ideas, characters, order-of-battle units and state history.** Keys like `picture`, `portraits`, `division_names_group` and `victory_points` now highlight as documented fields of their block and describe themselves on hover.
 
 ### 🩹 Fixed
 
 - **A victory point that names a province outside its state is now reported for every entry, not only the last one.** It is a warning rather than a hint, and it names the state that owns the province.
 
-- **`naval_base` now highlights like every other building in a state's `buildings = { }` block.** The name is also a fleet key in `history/units`, and that meaning took priority everywhere, so it did not match `naval_headquarters` in the same block.
+- **`naval_base` now highlights like every other building in a state's `buildings = { }` block, while inside a fleet it is the documented home-port field.** The name was a hardcoded Order-of-Battle keyword, so that meaning took priority everywhere and it did not match `naval_headquarters` in the same block.
 
 - **Localization files with Japanese or Russian text in square brackets no longer stop being checked.** Text such as `[未割り当て]` or `[не назначено]` could make the validator fail on that file and leave it with no diagnostics at all.
 
