@@ -11,6 +11,61 @@ use crate::parser::ast;
 use std::collections::{HashMap, HashSet};
 use tower_lsp_server::ls_types::NumberOrString;
 
+/// The static keyword set must contain every name its seeding loops draw from
+/// the data tables. The literal section deliberately omits every data-seeded
+/// name (a duplicate adds nothing and rots when the data entry changes), so a
+/// dropped loop or a table that stops being read would silently uncolour a
+/// whole vocabulary instead of failing here.
+#[test]
+fn test_static_keywords_cover_every_data_vocabulary() {
+    use crate::backend::build_static_semantic_keywords;
+    use crate::data::hoi4_data::{
+        get_definitions, get_effects, get_keyword_block_types, get_modifiers, get_scopes,
+        get_triggers,
+    };
+
+    let keywords = build_static_semantic_keywords();
+    let mut missing: Vec<(&'static str, String)> = Vec::new();
+    fn check<'a>(
+        table: &'static str,
+        keys: impl Iterator<Item = &'a String>,
+        keywords: &HashSet<String>,
+        missing: &mut Vec<(&'static str, String)>,
+    ) {
+        for k in keys {
+            if !keywords.contains(k) {
+                missing.push((table, k.clone()));
+            }
+        }
+    }
+    check("triggers", get_triggers().keys(), &keywords, &mut missing);
+    check("effects", get_effects().keys(), &keywords, &mut missing);
+    check("modifiers", get_modifiers().keys(), &keywords, &mut missing);
+    check(
+        "definitions",
+        get_definitions().keys(),
+        &keywords,
+        &mut missing,
+    );
+    check(
+        "keyword_block_types",
+        get_keyword_block_types().iter(),
+        &keywords,
+        &mut missing,
+    );
+    for scope in get_scopes() {
+        let name = scope.to_string();
+        if !keywords.contains(&name) {
+            missing.push(("scopes", name));
+        }
+    }
+
+    assert!(
+        missing.is_empty(),
+        "static keyword set is missing data-seeded names: {missing:?}"
+    );
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn compute_pool_work_does_not_block_async_runtime() {
     let pool = rayon::ThreadPoolBuilder::new()

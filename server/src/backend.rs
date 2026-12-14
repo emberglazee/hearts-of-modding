@@ -1797,6 +1797,12 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
         keywords.insert(k.to_ascii_lowercase());
     }
 
+    // Everything below is vocabulary the data tables above do NOT already
+    // seed. A name that lives in TRIGGERS / EFFECTS / MODIFIERS / DEFINITIONS /
+    // SCOPES / keyword_block_types is inserted by the loops above and must not
+    // be repeated as a literal here: a duplicate cannot add information, and it
+    // rots silently when the data entry changes.
+
     // Add hardcoded achievement keywords
     keywords.insert("unique_id".to_string());
     keywords.insert("possible".to_string());
@@ -1811,10 +1817,6 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
     // Character keywords
     keywords.insert("characters".to_string());
     keywords.insert("advisor".to_string());
-    keywords.insert("country_leader".to_string());
-    keywords.insert("corps_commander".to_string());
-    keywords.insert("field_marshal".to_string());
-    keywords.insert("navy_leader".to_string());
     keywords.insert("scientist".to_string());
     keywords.insert("portraits".to_string());
     keywords.insert("traits".to_string());
@@ -1842,14 +1844,12 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
     // Ability keywords
     keywords.insert("ability".to_string());
     keywords.insert("name".to_string());
-    keywords.insert("desc".to_string());
     keywords.insert("type".to_string());
     keywords.insert("cost".to_string());
     keywords.insert("duration".to_string());
     keywords.insert("cooldown".to_string());
     keywords.insert("icon".to_string());
     keywords.insert("cancelable".to_string());
-    keywords.insert("allowed".to_string());
     keywords.insert("one_time_effect".to_string());
     keywords.insert("unit_modifiers".to_string());
     keywords.insert("ai_will_do".to_string());
@@ -1874,7 +1874,6 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
     keywords.insert("music".to_string());
     keywords.insert("music_station".to_string());
     keywords.insert("song".to_string());
-    keywords.insert("chance".to_string());
     keywords.insert("base".to_string());
     keywords.insert("factor".to_string());
     keywords.insert("add".to_string());
@@ -1885,12 +1884,9 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
     // Alert container keyword (common/alerts.txt)
     keywords.insert("alerts".to_string());
 
-    // Structural block keywords (scope filter, conditional, option blocks)
-    keywords.insert("limit".to_string());
+    // Structural block keywords (scope filter and conditional blocks)
     keywords.insert("else".to_string());
     keywords.insert("else_if".to_string());
-    keywords.insert("option".to_string());
-    keywords.insert("trigger".to_string());
 
     // Ideology definition keywords
     keywords.insert("types".to_string());
@@ -1926,8 +1922,6 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
     keywords.insert("allowed_civil_war".to_string());
     keywords.insert("do_effect".to_string());
     keywords.insert("allowed_to_remove".to_string());
-    keywords.insert("visible".to_string());
-    keywords.insert("available".to_string());
     keywords.insert("removal_cost".to_string());
     keywords.insert("level".to_string());
     keywords.insert("ledger".to_string());
@@ -1951,7 +1945,6 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
     keywords.insert("bypass".to_string());
     keywords.insert("bypass_if_unavailable".to_string());
     keywords.insert("enable_automatic_bypass".to_string());
-    keywords.insert("allow_branch".to_string());
     keywords.insert("available_if_capitulated".to_string());
     keywords.insert("cancel_if_invalid".to_string());
     keywords.insert("continue_if_invalid".to_string());
@@ -2026,7 +2019,6 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
     keywords.insert("naval_terrain".to_string());
 
     // Terrain definition keywords (common/terrain/*.txt)
-    keywords.insert("categories".to_string());
     keywords.insert("color".to_string());
     keywords.insert("color_ui".to_string());
     keywords.insert("terrain".to_string());
@@ -2162,8 +2154,6 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
     keywords.insert("complete_effect".to_string());
     keywords.insert("remove_effect".to_string());
     keywords.insert("timeout_effect".to_string());
-    keywords.insert("highlight_states".to_string());
-    keywords.insert("highlight_states_trigger".to_string());
     keywords.insert("days_remove".to_string());
     keywords.insert("days_re_enable".to_string());
     keywords.insert("on_map_mode".to_string());
@@ -2244,7 +2234,6 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
         "send_scripted_gui",
         "show_acceptance_on_action_button",
         "requires_acceptance",
-        "command_power",
         "cost_string",
         "selectable",
         "scripted_gui",
