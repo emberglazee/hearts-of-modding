@@ -179,22 +179,26 @@ fn walk_entries(
                 let mut pushed_scope = false;
 
                 let key_text = ass.key_text(ctx.source);
-                let (mut s, is_transparent) = scope_stack.resolve_entry_scope(
-                    key_text,
-                    &ScopeCtx {
-                        uri: ctx.uri,
-                        // Pass the real maps directly; ScopeCtx fields are
-                        // Option so no empty DashMap needs allocating here.
-                        event_targets: Some(ctx.event_targets),
-                        characters: Some(ctx.characters),
-                        achievements: None,
-                        variables: Some(ctx.variables),
-                        unit_types: Some(ctx.unit_types),
-                        in_random_list,
-                        state_targeted,
-                        parent_key: parent.key,
-                    },
-                );
+                let sctx = ScopeCtx {
+                    uri: ctx.uri,
+                    // Pass the real maps directly; ScopeCtx fields are
+                    // Option so no empty DashMap needs allocating here.
+                    event_targets: Some(ctx.event_targets),
+                    characters: Some(ctx.characters),
+                    achievements: None,
+                    variables: Some(ctx.variables),
+                    unit_types: Some(ctx.unit_types),
+                    arrays: Some(ctx.arrays),
+                    in_random_list,
+                    state_targeted,
+                    parent_key: parent.key,
+                };
+                let (mut s, is_transparent) = match &ass.value.value {
+                    ast::Value::Block(inner) | ast::Value::TaggedBlock(_, inner, _) => {
+                        scope_stack.resolve_block_entry_scope(key_text, inner, ctx.source, &sctx)
+                    }
+                    _ => scope_stack.resolve_entry_scope(key_text, &sctx),
+                };
 
                 // Idea promotion: Unknown keys with block values at depth 2-3
                 // inside an Idea scope are likely idea names (e.g. `my_idea = { }`

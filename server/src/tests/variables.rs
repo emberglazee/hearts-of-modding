@@ -733,6 +733,45 @@ fn test_variable_scanner_infers_country_only_for_tag_values() {
 }
 
 #[test]
+fn test_array_scanner_infers_element_scope() {
+    use crate::scanner::variable_scanner;
+    use crate::scope::scope::Scope;
+    use std::collections::HashMap;
+    let content = r#"add_namespace = test
+country_event = {
+    id = test.1
+    option = {
+        every_owned_state = { add_to_temp_array = { state_list = THIS } }
+        every_owned_state = { add_to_array = { array = state_list_long value = THIS } }
+        every_country = { add_to_array = { country_list = THIS } }
+        add_to_array = { num_list = 5 }
+        add_to_array = { tag_list = GER }
+        for_each_scope_loop = { array = state_list add_to_array = { nested_list = THIS } }
+    }
+}"#;
+    let (script, _) = crate::parser::parser::parse_script(content);
+    let mut arrays: HashMap<String, Vec<variable_scanner::Array>> = HashMap::new();
+    variable_scanner::scan_entries(
+        &script.entries,
+        &script.source,
+        "/mod/events/test.txt",
+        &mut HashMap::new(),
+        &mut arrays,
+        &mut HashMap::new(),
+    );
+    assert_eq!(arrays["state_list"][0].element_scope, Scope::State);
+    assert_eq!(arrays["state_list_long"][0].element_scope, Scope::State);
+    assert_eq!(arrays["country_list"][0].element_scope, Scope::Country);
+    assert_eq!(arrays["num_list"][0].element_scope, Scope::Unknown);
+    assert_eq!(arrays["tag_list"][0].element_scope, Scope::Country);
+    assert_eq!(
+        arrays["nested_list"][0].element_scope,
+        Scope::Unknown,
+        "an array populated inside a scope loop keeps Unknown (loop element unknown during scan)"
+    );
+}
+
+#[test]
 fn test_resolve_var_scope_block_from_tracked_variables() {
     use crate::data::interner::InternedStr;
     use crate::parser::ast;

@@ -1,7 +1,7 @@
 use crate::data::interner::InternedStr;
 use crate::parser::ast;
 use crate::parser::parser;
-use crate::scope::scope::Scope;
+use crate::scope::scope::{Scope, ScopeCtx, ScopeStack, is_array_scope_loop_key};
 use std::collections::HashMap;
 use std::path::PathBuf;
 #[derive(Debug, Clone)]
@@ -30,6 +30,12 @@ pub struct Array {
     /// at the scan site — no consumer reads it yet.
     #[allow(dead_code)]
     pub is_temp: bool,
+    /// Statically inferred scope of the values appended to this array
+    /// (`Scope::Unknown` when they cannot be resolved: numbers, chains,
+    /// variables, or a `THIS` whose frame is polymorphic). Used to resolve the
+    /// body scope of scope-changing array loops (`for_each_scope_loop`,
+    /// `random_scope_in_array`, `any_of_scopes`, `all_of_scopes`).
+    pub element_scope: Scope,
 }
 
 #[derive(Debug, Clone)]
@@ -83,10 +89,60 @@ pub(crate) fn scan_entries(
     arrays: &mut HashMap<String, Vec<Array>>,
     event_targets: &mut HashMap<String, Vec<EventTarget>>,
 ) {
+    let uri = path.replace('\\', "/");
+    let initial = crate::scope::scope::initial_scope_for_uri(&uri);
+    let sctx = ScopeCtx::new(&uri, None, None, None, None);
+    let mut stack = ScopeStack::new(initial);
+    scan_entries_scoped(
+        entries,
+        source,
+        path,
+        &mut stack,
+        &sctx,
+        variables,
+        arrays,
+        event_targets,
+    );
+}
+
+/// Scope-tracking scan walk. Mirrors the push/pop rules of the validation
+/// walker (`rules::visitor::walk_entries`) so an `add_to_array` inside an
+/// iterator resolves the same scope HOM004 would assign to a trigger there.
+#[allow(clippy::too_many_arguments)]
+fn scan_entries_scoped(
+    entries: &[ast::Entry],
+    source: &str,
+    path: &str,
+    stack: &mut ScopeStack,
+    sctx: &ScopeCtx,
+    variables: &mut HashMap<String, Vec<Variable>>,
+    arrays: &mut HashMap<String, Vec<Array>>,
+    event_targets: &mut HashMap<String, Vec<EventTarget>>,
+) {
     for entry in entries {
         match entry {
             ast::Entry::Assignment(ass) => {
-                match ass.key_text(source) {
+                let key = ass.key_text(source);
+                let mut pushed = false;
+                if matches!(
+                    &ass.value.value,
+                    ast::Value::Block(_) | ast::Value::TaggedBlock(_, _, _)
+                ) {
+                    // The array registry is still being built during the scan,
+                    // so a scope loop is conservatively Polymorphic here: an
+                    // array populated inside a loop keeps its element scope
+                    // Unknown instead of inheriting the loop's caller scope.
+                    let (s, is_transparent) = if is_array_scope_loop_key(key) {
+                        (Scope::Polymorphic, false)
+                    } else {
+                        stack.resolve_entry_scope(key, sctx)
+                    };
+                    if s != Scope::Unknown || key.contains(':') || key.contains('.') {
+                        stack.push_with(s, is_transparent);
+                        pushed = true;
+                    }
+                }
+                match key {
                     "set_variable"
                     | "set_temp_variable"
                     | "set_local_variable"
@@ -116,32 +172,63 @@ pub(crate) fn scan_entries(
                         handle_event_target_assignment(ass, source, path, event_targets);
                     }
                     "add_to_array" | "add_to_temp_array" => {
-                        let is_temp = ass
-                            .key_text(source)
-                            .eq_ignore_ascii_case("add_to_temp_array");
-                        handle_array_assignment(ass, source, path, arrays, is_temp);
+                        let is_temp = key.eq_ignore_ascii_case("add_to_temp_array");
+                        handle_array_assignment(
+                            ass, source, path, arrays, is_temp, stack, variables,
+                        );
                     }
                     _ => {
                         // Recurse into blocks
                         match &ass.value.value {
-                            ast::Value::Block(inner) => {
-                                scan_entries(inner, source, path, variables, arrays, event_targets)
-                            }
-                            ast::Value::TaggedBlock(_, inner, _) => {
-                                scan_entries(inner, source, path, variables, arrays, event_targets)
-                            }
+                            ast::Value::Block(inner) => scan_entries_scoped(
+                                inner,
+                                source,
+                                path,
+                                stack,
+                                sctx,
+                                variables,
+                                arrays,
+                                event_targets,
+                            ),
+                            ast::Value::TaggedBlock(_, inner, _) => scan_entries_scoped(
+                                inner,
+                                source,
+                                path,
+                                stack,
+                                sctx,
+                                variables,
+                                arrays,
+                                event_targets,
+                            ),
                             _ => {}
                         }
                     }
                 }
+                if pushed {
+                    stack.pop();
+                }
             }
             ast::Entry::Value(val) => match &val.value {
-                ast::Value::Block(inner) => {
-                    scan_entries(inner, source, path, variables, arrays, event_targets)
-                }
-                ast::Value::TaggedBlock(_, inner, _) => {
-                    scan_entries(inner, source, path, variables, arrays, event_targets)
-                }
+                ast::Value::Block(inner) => scan_entries_scoped(
+                    inner,
+                    source,
+                    path,
+                    stack,
+                    sctx,
+                    variables,
+                    arrays,
+                    event_targets,
+                ),
+                ast::Value::TaggedBlock(_, inner, _) => scan_entries_scoped(
+                    inner,
+                    source,
+                    path,
+                    stack,
+                    sctx,
+                    variables,
+                    arrays,
+                    event_targets,
+                ),
                 _ => {}
             },
             _ => {}
@@ -240,13 +327,34 @@ fn handle_array_assignment(
     path: &str,
     arrays: &mut HashMap<String, Vec<Array>>,
     is_temp: bool,
+    stack: &ScopeStack,
+    variables: &HashMap<String, Vec<Variable>>,
 ) {
     match &ass.value.value {
         ast::Value::String(name_span) => {
             let name = name_span.resolve(source).to_string();
-            add_array(arrays, name, path, &ass.value.range, is_temp);
+            add_array(
+                arrays,
+                name,
+                path,
+                &ass.value.range,
+                is_temp,
+                Scope::Unknown,
+            );
         }
         ast::Value::Block(inner) => {
+            // `value = <expr>` is the element appended in the long form.
+            let value_text: Option<&str> = inner.iter().find_map(|entry| match entry {
+                ast::Entry::Assignment(inner_ass)
+                    if inner_ass.key_text(source).eq_ignore_ascii_case("value") =>
+                {
+                    inner_ass.value.value.as_str(source)
+                }
+                _ => None,
+            });
+            let element_scope = value_text
+                .map(|v| infer_array_element_scope(v, stack, variables))
+                .unwrap_or(Scope::Unknown);
             let mut found = false;
             for entry in inner {
                 if let ast::Entry::Assignment(inner_ass) = entry {
@@ -259,6 +367,7 @@ fn handle_array_assignment(
                                 path,
                                 &inner_ass.value.range,
                                 is_temp,
+                                element_scope,
                             );
                             found = true;
                         }
@@ -272,7 +381,20 @@ fn handle_array_assignment(
                     // Guard: ignore when the sole key is "array" but value wasn't a string (e.g. array = { complex })
                     // In that case we already tried and failed; don't treat "array" as name.
                     if !arr_name.eq_ignore_ascii_case("array") {
-                        add_array(arrays, arr_name, path, &inner_ass.key_range, is_temp);
+                        let element_scope = inner_ass
+                            .value
+                            .value
+                            .as_str(source)
+                            .map(|v| infer_array_element_scope(v, stack, variables))
+                            .unwrap_or(Scope::Unknown);
+                        add_array(
+                            arrays,
+                            arr_name,
+                            path,
+                            &inner_ass.key_range,
+                            is_temp,
+                            element_scope,
+                        );
                     }
                 }
             }
@@ -280,6 +402,71 @@ fn handle_array_assignment(
             // If block has `array = X` found, we already added. Nothing else.
         }
         _ => {}
+    }
+}
+
+/// Infer the scope of an array element from the `add_to_array` value text.
+///
+/// Only certain forms resolve (false negatives over false positives):
+/// `THIS` (the frame's runtime scope — but only when that frame is a concrete
+/// runtime scope, never a polymorphic scripted-effect body), `ROOT`, `PREV` /
+/// `PREVPREV`…, `FROM`, a bare 3-letter country tag, and `var:` wrapper names
+/// whose inferred scope is known. Numbers, chains (`THIS.controller`),
+/// event targets and plain names stay `Unknown`.
+fn infer_array_element_scope(
+    value_text: &str,
+    stack: &ScopeStack,
+    variables: &HashMap<String, Vec<Variable>>,
+) -> Scope {
+    let text = value_text.trim();
+    if text.is_empty() {
+        return Scope::Unknown;
+    }
+    let upper = text.to_ascii_uppercase();
+    match upper.as_str() {
+        "THIS" => return concrete_runtime_scope(stack.current()),
+        "ROOT" => return concrete_runtime_scope(stack.resolve_pointer("ROOT")),
+        "FROM" => return Scope::Country,
+        _ => {}
+    }
+    if let Some(scope) = stack.resolve_meta_scope(text) {
+        // PREV / PREVPREV / … (THIS and ROOT already handled above).
+        return concrete_runtime_scope(scope);
+    }
+    if let Some(var_name) = crate::data::hoi4_data::strip_var_prefix(text) {
+        if !var_name.is_empty() {
+            let defs = variables
+                .get(var_name)
+                .or_else(|| variables.get(&var_name.to_ascii_lowercase()));
+            if let Some(scope) = defs.and_then(|d| {
+                d.iter()
+                    .find(|v| v.scope != Scope::Unknown)
+                    .map(|v| v.scope)
+            }) {
+                return concrete_runtime_scope(scope);
+            }
+        }
+        return Scope::Unknown;
+    }
+    if crate::scanner::country_scanner::is_valid_tag(text) {
+        return Scope::Country;
+    }
+    Scope::Unknown
+}
+
+/// The concrete runtime scope `scope` stands for when it is a value-bearing
+/// object type. Polymorphic frames (`ScriptedEffect`/`ScriptedTrigger`), file
+/// markers that are not runtime scopes (`Global`, `OnActions`, bags) and
+/// non-object scopes (`Combatant`, `Ace`, …) resolve `Unknown`.
+fn concrete_runtime_scope(scope: Scope) -> Scope {
+    match scope {
+        Scope::Country | Scope::State | Scope::Unit | Scope::Character => scope,
+        Scope::Idea
+        | Scope::HiddenIdeaCategory
+        | Scope::NationalFocus
+        | Scope::FocusTree
+        | Scope::Technologies => Scope::Country,
+        _ => Scope::Unknown,
     }
 }
 
@@ -323,12 +510,14 @@ fn add_array(
     path: &str,
     range: &ast::Range,
     is_temp: bool,
+    element_scope: Scope,
 ) {
     let entry = Array {
         name: name.clone(),
         path: std::sync::Arc::from(path),
         range: range.clone(),
         is_temp,
+        element_scope,
     };
     arrays.entry(name).or_default().push(entry);
 }

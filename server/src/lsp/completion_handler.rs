@@ -392,7 +392,8 @@ impl Backend {
                 Some(&self.scanner_data.achievements),
                 Some(&self.scanner_data.variables),
             )
-            .with_unit_types(Some(&self.scanner_data.unit_types));
+            .with_unit_types(Some(&self.scanner_data.unit_types))
+            .with_arrays(Some(&self.scanner_data.arrays));
             let (ctx, scopes) = find_scope_context_at(&script, position, initial_scope, &sctx);
             current_scopes = scopes;
 

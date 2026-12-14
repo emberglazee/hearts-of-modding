@@ -86,7 +86,12 @@ pub fn find_in_entry(
                 // Unified resolution — the SAME path the validation walker
                 // uses (file-type initial scope + full ScopeCtx maps), so
                 // hover never diverges from HOM004 scope inference.
-                let (mut s, is_transparent) = scope_stack.resolve_entry_scope(key_text, sctx);
+                let (mut s, is_transparent) = match &ass.value.value {
+                    ast::Value::Block(inner) | ast::Value::TaggedBlock(_, inner, _) => {
+                        scope_stack.resolve_block_entry_scope(key_text, inner, source, sctx)
+                    }
+                    _ => scope_stack.resolve_entry_scope(key_text, sctx),
+                };
                 // Idea promotion (mirrors rules::visitor::walk_entries)
                 if s == scope::Scope::Unknown {
                     let nodes = scope_stack.nodes();

@@ -650,6 +650,219 @@ fn dynamic_modifier_conditions_are_polymorphic() {
     }
 }
 
+/// `for_each_scope_loop` / `random_scope_in_array` / `all_of_scopes` run their
+/// body with THIS = the array element. The element scope is inferred from the
+/// array's `add_to_array` value (`THIS` inside `every_owned_state` is a State).
+#[test]
+fn scope_loop_pushes_state_for_a_state_array() {
+    const URI: &str = "/mod/events/test_loop.txt";
+    const SRC: &str = r#"add_namespace = test
+country_event = {
+    id = test.1
+    trigger = {
+        all_of_scopes = {
+            array = test_accumulated_states
+            is_core_of = ROOT
+        }
+    }
+    option = {
+        every_owned_state = { add_to_temp_array = { test_accumulated_states = THIS } }
+        for_each_scope_loop = {
+            array = test_accumulated_states
+            set_compliance = 50
+            is_owned_by = ROOT
+        }
+        random_scope_in_array = {
+            array = test_accumulated_states
+            set_compliance = 10
+        }
+    }
+}"#;
+    let ctx = TestCtx::new()
+        .with_scope_validation(true)
+        .with_file(URI, SRC);
+    let diags = ctx.walk(
+        SRC,
+        URI,
+        initial_scope_for_uri(URI),
+        vec![Box::new(V2ScopeRule)],
+        vec![],
+    );
+    let bad = mismatched(&diags);
+    assert!(
+        bad.is_empty(),
+        "state array loop body runs in State scope, got {bad:#?}"
+    );
+}
+
+/// The inference works for custom country arrays: a state-only effect inside a
+/// loop over a country array is a real mismatch, not silenced.
+#[test]
+fn scope_loop_country_array_still_rejects_state_effect() {
+    const URI: &str = "/mod/events/test_loop.txt";
+    const SRC: &str = r#"add_namespace = test
+country_event = {
+    id = test.2
+    option = {
+        every_country = { add_to_array = { test_partners = THIS } }
+        for_each_scope_loop = {
+            array = test_partners
+            set_compliance = 50
+        }
+    }
+}"#;
+    let ctx = TestCtx::new()
+        .with_scope_validation(true)
+        .with_file(URI, SRC);
+    let diags = ctx.walk(
+        SRC,
+        URI,
+        initial_scope_for_uri(URI),
+        vec![Box::new(V2ScopeRule)],
+        vec![],
+    );
+    let bad = mismatched(&diags);
+    assert_eq!(
+        bad.len(),
+        1,
+        "set_compliance is State-only and this loop is Country, got {bad:#?}"
+    );
+    assert!(bad[0].contains("set_compliance"));
+}
+
+/// Builtin engine arrays resolve their element scope without any definition:
+/// `owned_states` yields states, `allies` yields countries.
+#[test]
+fn builtin_array_loops_know_their_element_scope() {
+    const URI: &str = "/mod/events/test_loop.txt";
+    // owned_states → State: a Country-only trigger is reported.
+    const STATE_LOOP: &str = r#"add_namespace = test
+country_event = {
+    id = test.3
+    option = {
+        for_each_scope_loop = {
+            array = owned_states
+            has_war = yes
+        }
+    }
+}"#;
+    // allies → Country: a State-only effect is reported.
+    const COUNTRY_LOOP: &str = r#"add_namespace = test
+country_event = {
+    id = test.4
+    option = {
+        for_each_scope_loop = {
+            array = allies
+            set_compliance = 50
+        }
+    }
+}"#;
+    for (src, expected) in [(STATE_LOOP, "has_war"), (COUNTRY_LOOP, "set_compliance")] {
+        let ctx = TestCtx::new().with_scope_validation(true);
+        let diags = ctx.walk(
+            src,
+            URI,
+            initial_scope_for_uri(URI),
+            vec![Box::new(V2ScopeRule)],
+            vec![],
+        );
+        let bad = mismatched(&diags);
+        assert!(
+            bad.iter().any(|m| m.contains(expected)),
+            "expected {expected} to be reported in the loop's element scope, got {bad:#?}"
+        );
+    }
+}
+
+/// `teleport_armies`'s `limit` parameter is evaluated for the owner of the
+/// armies (a Country) even though the effect itself is State-scoped, so country
+/// triggers inside it are valid.
+#[test]
+fn teleport_armies_limit_runs_on_the_army_owner() {
+    const URI: &str = "/mod/events/test_loop.txt";
+    const SRC: &str = r#"add_namespace = test
+country_event = {
+    id = test.6
+    option = {
+        every_owned_state = {
+            teleport_armies = {
+                limit = {
+                    has_war_with = ROOT
+                    original_tag = ROOT
+                }
+                to_state = 123
+            }
+        }
+    }
+}"#;
+    let ctx = TestCtx::new().with_scope_validation(true);
+    let diags = ctx.walk(
+        SRC,
+        URI,
+        initial_scope_for_uri(URI),
+        vec![Box::new(V2ScopeRule)],
+        vec![],
+    );
+    let bad = mismatched(&diags);
+    assert!(
+        bad.is_empty(),
+        "teleport_armies limit runs on the army owner, got {bad:#?}"
+    );
+
+    // Control: a normal `limit` inside `every_owned_state` is still State.
+    const CONTROL: &str = r#"add_namespace = test
+country_event = {
+    id = test.7
+    option = {
+        every_owned_state = {
+            limit = { has_war_with = ROOT }
+        }
+    }
+}"#;
+    let diags = ctx.walk(
+        CONTROL,
+        URI,
+        initial_scope_for_uri(URI),
+        vec![Box::new(V2ScopeRule)],
+        vec![],
+    );
+    let bad = mismatched(&diags);
+    assert!(
+        bad.iter().any(|m| m.contains("has_war_with")),
+        "a State iterator's own limit stays State, got {bad:#?}"
+    );
+}
+
+/// An array whose element scope cannot be resolved keeps its loop body
+/// unchecked (Polymorphic) rather than validated against the caller's scope.
+#[test]
+fn scope_loop_with_unknown_element_scope_is_polymorphic() {
+    const URI: &str = "/mod/events/test_loop.txt";
+    const SRC: &str = r#"add_namespace = test
+country_event = {
+    id = test.5
+    option = {
+        for_each_scope_loop = {
+            array = test_mystery
+            set_compliance = 50
+        }
+    }
+}"#;
+    let ctx = TestCtx::new().with_scope_validation(true);
+    let diags = ctx.walk(
+        SRC,
+        URI,
+        initial_scope_for_uri(URI),
+        vec![Box::new(V2ScopeRule)],
+        vec![],
+    );
+    let bad = mismatched(&diags);
+    assert!(
+        bad.is_empty(),
+        "unknown element scope must not be checked as Country, got {bad:#?}"
+    );
+}
+
 /// The dynamic-modifier rule is gated on the file: a state-only trigger written
 /// in an idea's country block is still reported.
 #[test]

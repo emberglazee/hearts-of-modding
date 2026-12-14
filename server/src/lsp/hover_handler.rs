@@ -591,7 +591,8 @@ impl Backend {
                     Some(achievements),
                     Some(&self.scanner_data.variables),
                 )
-                .with_unit_types(Some(&self.scanner_data.unit_types));
+                .with_unit_types(Some(&self.scanner_data.unit_types))
+                .with_arrays(Some(&self.scanner_data.arrays));
                 if let Some((identifier, final_scopes, assigned_value, context_key)) =
                     find_identifier_at(&script, position, &mut scope_stack, &sctx)
                 {

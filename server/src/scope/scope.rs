@@ -460,6 +460,12 @@ pub struct ScopeCtx<'a> {
     /// blocks by these ids (`motorized = { hardness = 1.0 }`), and the entries
     /// inside are unit stats. `None` simply means "no data for this lookup".
     pub unit_types: Option<&'a DashMap<InternedStr, LayeredValue<UnitType>>>,
+    /// Tracked array definitions with their inferred element scope. A
+    /// scope-changing array loop (`for_each_scope_loop`, `random_scope_in_array`,
+    /// `any_of_scopes`, `all_of_scopes`) pushes the element scope of its
+    /// `array = <name>` argument. `None` means no data: the loop body falls to
+    /// `Polymorphic` (HOM004 skipped) instead of the caller's scope.
+    pub arrays: Option<&'a DashMap<InternedStr, Vec<crate::scanner::variable_scanner::Array>>>,
     /// True when the keys of the block being resolved are `random_list` /
     /// `random_events` weights. A numeric weight is not a state id.
     pub in_random_list: bool,
@@ -492,6 +498,7 @@ impl<'a> ScopeCtx<'a> {
             achievements,
             variables,
             unit_types: None,
+            arrays: None,
             in_random_list: false,
             state_targeted: false,
             parent_key: None,
@@ -508,6 +515,17 @@ impl<'a> ScopeCtx<'a> {
         unit_types: Option<&'a DashMap<InternedStr, LayeredValue<UnitType>>>,
     ) -> Self {
         self.unit_types = unit_types;
+        self
+    }
+
+    /// Attach the array registry (with inferred element scopes) so scope-
+    /// changing array loops push their element scope.
+    #[must_use]
+    pub fn with_arrays(
+        mut self,
+        arrays: Option<&'a DashMap<InternedStr, Vec<crate::scanner::variable_scanner::Array>>>,
+    ) -> Self {
+        self.arrays = arrays;
         self
     }
 
@@ -576,6 +594,33 @@ pub fn block_targets_state(entries: &[ast::Entry], source: &str) -> bool {
                 && !matches!(&ass.value.value, ast::Value::Boolean(false))
         }
         _ => false,
+    })
+}
+
+/// Effects/triggers whose body runs once per array element with THIS set to
+/// that element ("changes scope to current element in each iteration" /
+/// "runs a loop on an array and check a trigger for each scope in it").
+const ARRAY_SCOPE_LOOP_KEYS: [&str; 4] = [
+    "for_each_scope_loop",
+    "random_scope_in_array",
+    "any_of_scopes",
+    "all_of_scopes",
+];
+
+/// True when `key` names a scope-changing array loop.
+pub fn is_array_scope_loop_key(key: &str) -> bool {
+    ARRAY_SCOPE_LOOP_KEYS
+        .iter()
+        .any(|k| key.eq_ignore_ascii_case(k))
+}
+
+/// The `array = <name>` argument of a scope-changing array loop body.
+fn array_argument<'a>(entries: &'a [ast::Entry], source: &'a str) -> Option<&'a str> {
+    entries.iter().find_map(|entry| match entry {
+        ast::Entry::Assignment(ass) if ass.key_text(source).eq_ignore_ascii_case("array") => {
+            ass.value.value.as_str(source)
+        }
+        _ => None,
     })
 }
 
@@ -920,6 +965,89 @@ impl ScopeStack {
         }
     }
 
+    /// Resolve a block-valued assignment key with its body entries available.
+    ///
+    /// Scope-changing array loops (`for_each_scope_loop`, `random_scope_in_array`,
+    /// `any_of_scopes`, `all_of_scopes`) run their body once per array element
+    /// with THIS set to that element. Their pushed scope is the array's element
+    /// scope: read from the body's `array = <name>` argument and resolved
+    /// through the array registry (`ctx.arrays`) or the builtin array table.
+    /// When the element scope cannot be resolved the body goes `Polymorphic`
+    /// (V2ScopeRule skips it) instead of inheriting the caller's scope, because
+    /// validating a state-array loop at Country reports every state-scoped
+    /// trigger and effect inside it.
+    pub fn resolve_block_entry_scope(
+        &self,
+        key: &str,
+        entries: &[ast::Entry],
+        source: &str,
+        ctx: &ScopeCtx,
+    ) -> (Scope, bool) {
+        if is_array_scope_loop_key(key) {
+            let element = array_argument(entries, source)
+                .map(|name| self.array_element_scope(name, ctx))
+                .unwrap_or(Scope::Unknown);
+            return if element == Scope::Unknown {
+                (Scope::Polymorphic, false)
+            } else {
+                (element, false)
+            };
+        }
+        self.resolve_entry_scope(key, ctx)
+    }
+
+    /// Element scope of an array named by a scope loop's `array =` argument.
+    ///
+    /// Definition names are stored as written by `add_to_array`, while loops
+    /// address them through scope prefixes (`ROOT.arr`, `TAG.arr`,
+    /// `global.arr`, `PREV.arr`): try the whole name, then the tail after the
+    /// last dot. Definitions that disagree on the element scope are treated as
+    /// Unknown (ambiguous). Builtin engine arrays resolve from the static
+    /// table when no definition exists.
+    fn array_element_scope(&self, name: &str, ctx: &ScopeCtx) -> Scope {
+        let tail = name.rsplit_once('.').map(|(_, t)| t);
+        let mut candidates: Vec<&str> = vec![name];
+        if let Some(tail) = tail {
+            if !tail.is_empty() && !tail.eq_ignore_ascii_case(name) {
+                candidates.push(tail);
+            }
+        }
+        if let Some(arrays) = ctx.arrays {
+            for candidate in &candidates {
+                let lower = candidate.to_ascii_lowercase();
+                let defs = arrays
+                    .get(*candidate)
+                    .or_else(|| arrays.get(lower.as_str()));
+                if let Some(defs) = defs {
+                    let mut known: Option<Scope> = None;
+                    let mut conflict = false;
+                    for d in defs.value() {
+                        if d.element_scope == Scope::Unknown {
+                            continue;
+                        }
+                        match known {
+                            None => known = Some(d.element_scope),
+                            Some(prev) if prev != d.element_scope => conflict = true,
+                            _ => {}
+                        }
+                    }
+                    if conflict {
+                        return Scope::Unknown;
+                    }
+                    if let Some(s) = known {
+                        return s;
+                    }
+                }
+            }
+        }
+        for candidate in &candidates {
+            if let Some(s) = crate::data::hoi4_data::builtin_array_element_scope(candidate) {
+                return s;
+            }
+        }
+        Scope::Unknown
+    }
+
     /// Unified scope resolution for any block key.
     ///
     /// Returns `(scope, is_transparent)` — the scope to push and whether
@@ -945,7 +1073,24 @@ impl ScopeStack {
     /// is NOT handled here — callers that need it (the validation walker)
     /// apply it after this call using `is_idea_structure_key` from the
     /// rules module.
+    ///
+    /// Scope-changing array loops need their block body to read the `array =`
+    /// argument; callers that have it use [`Self::resolve_block_entry_scope`].
     pub fn resolve_entry_scope(&self, key: &str, ctx: &ScopeCtx) -> (Scope, bool) {
+        // `teleport_armies`'s `limit` is checked for the owner of the armies
+        // (a country), not in the State scope that calls the effect; PREV inside
+        // it is the calling state. Official docs: "trigger will be checked for
+        // owner of armies and will only teleport if true ... the owner of the
+        // army and prev is the scope that calls teleport_armies". Must run
+        // before the transparent-block check: `limit` is transparent.
+        if key.eq_ignore_ascii_case("limit")
+            && ctx
+                .parent_key
+                .is_some_and(|p| p.eq_ignore_ascii_case("teleport_armies"))
+        {
+            return (Scope::Country, false);
+        }
+
         // 1. Transparent block (AND, OR, NOT, limit, if)
         if crate::data::hoi4_data::is_transparent_block(key)
             || matches!(key.to_ascii_uppercase().as_str(), "AND" | "OR" | "NOT")

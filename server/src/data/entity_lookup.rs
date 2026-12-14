@@ -703,7 +703,8 @@ mod tests {
             Some(&data.characters),
             Some(&data.achievements),
             Some(&data.variables),
-        );
+        )
+        .with_arrays(Some(&data.arrays));
         let line = 1u32;
         let col = content.lines().nth(1).unwrap().find("422").unwrap() as u32;
         let res = find_identifier_at(

@@ -137,17 +137,18 @@ impl ValidationRule for V2ScopeRule {
                 return;
             }
 
-            // NOTE: is_fully_controlled_by is documented as State-scoped but
-            // is commonly used inside for_each_scope_loop = { array = *_states }
-            // which iterates state arrays at runtime. The LSP can't statically
-            // know the array element type, so it can't push State scope.
-            // Allowing Country scope avoids false positives in this pattern.
+            // Stop-gap for state-scoped triggers the scope model still resolves
+            // as Country in contexts outside array loops: `on_state_control_changed`
+            // and `on_nuke_drop` meta-scopes (FROM.FROM / FROM are a state),
+            // `on_map_area` target_trigger, `any_state_in` / `any_state_of`
+            // iterators, inline collection `operators` limits in faction goals,
+            // and a few data-driven blocks. Array loops themselves now push
+            // their array's element scope (`resolve_block_entry_scope`), but
+            // removing this allowance before those families are modelled reports
+            // valid vanilla content across the corpus.
             if key == "is_fully_controlled_by" && current_scope == Scope::Country {
                 return;
             }
-
-            // Same pattern: state-scoped triggers inside all_of_scopes and
-            // for_each_scope_loop iterating state arrays at Country scope.
             if matches!(
                 key,
                 "is_controlled_by" | "is_owned_by" | "is_owned_and_controlled_by" | "is_core_of"

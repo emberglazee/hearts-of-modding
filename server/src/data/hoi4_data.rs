@@ -879,6 +879,46 @@ pub fn is_builtin_array(name: &str) -> bool {
     lookup_dynamic_variable(name).is_some_and(|v| v.is_array)
 }
 
+/// Element scope of the engine-provided dynamic arrays (`owned_states`,
+/// `faction_members`, ...).
+///
+/// The official dynamic-variable docs describe each array but never state its
+/// element type, so this table is curated from vanilla usage inside scope
+/// loops (`for_each_scope_loop` / `any_of_scopes` bodies): `core_countries`
+/// bodies run Country effects (`transfer_state`, `declare_war_on`), `core_states`
+/// / `states` bodies run State triggers (`is_owned_by`, `is_core_of`), and
+/// `faction_members` / `subjects` / `majors` bodies run Country triggers.
+/// Arrays holding plain values (`researched_techs`, `technology`,
+/// `ideology_groups`, `operations`) and the unverified ones are absent: an
+/// `Unknown` element scope makes the loop body Polymorphic (unchecked) rather
+/// than guessed.
+pub fn builtin_array_element_scope(name: &str) -> Option<Scope> {
+    let base = name.rsplit('.').next().unwrap_or(name);
+    match base.to_ascii_lowercase().as_str() {
+        "allies"
+        | "core_countries"
+        | "countries"
+        | "enemies"
+        | "enemies_of_allies"
+        | "exiles"
+        | "faction_members"
+        | "majors"
+        | "neighbors"
+        | "occupied_countries"
+        | "potential_and_current_enemies"
+        | "subjects" => Some(Scope::Country),
+        "controlled_states"
+        | "core_states"
+        | "owned_controlled_states"
+        | "owned_states"
+        | "states" => Some(Scope::State),
+        "army_leaders" | "high_command" | "navy_leaders" | "operatives" | "political_advisor" => {
+            Some(Scope::Character)
+        }
+        _ => None,
+    }
+}
+
 /// True when `name` names any built-in dynamic variable (scalar or array).
 /// Built-in scalars (e.g. `stability`) are always defined by the engine and
 /// should not be flagged as undefined by `HOM9001` variable checks.

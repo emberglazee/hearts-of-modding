@@ -326,6 +326,10 @@ impl VariableRule {
         match (def_scope, current_scope) {
             // Global is accessible from everywhere
             (Scope::Global, _) => true,
+            // A polymorphic frame (scope-changing array loop whose element
+            // scope is unknown) has no determinate runtime scope, so any
+            // definition may be reachable — only existence is checked there.
+            (_, Scope::Polymorphic) => true,
             // Same scope
             (a, b) if a == b => true,
             // Country -> State/Character/Unit (via ROOT/OWNER)

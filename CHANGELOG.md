@@ -39,6 +39,10 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Definitions that exist only in an unsaved buffer now appear in completion.**
 
+- **An array loop now checks its body in the array's element scope.** State effects and triggers inside `for_each_scope_loop`, `random_scope_in_array`, `any_of_scopes` and `all_of_scopes` over a state array no longer report HOM004, and hover and completion inside the loop use the same scope.
+
+- **The `limit` inside `teleport_armies` is now checked on the army owner.** Country triggers in it, such as `original_tag` and `has_war_with`, no longer report HOM004 when the effect is called from a state.
+
 ## [v0.34.1] - 2026-12-13
 
 ### 🩹 Fixed

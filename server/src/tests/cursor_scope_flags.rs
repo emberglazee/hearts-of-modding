@@ -113,6 +113,32 @@ fn from_in_state_targeted_decision_resolves_to_the_target_state() {
     }
 }
 
+/// The cursor and completion walkers resolve a scope loop's element scope the
+/// same way validation does: inside `for_each_scope_loop = { array = owned_states }`
+/// the stack contains State, so hover/completion see the state scope too.
+#[test]
+fn scope_loop_element_scope_reaches_cursor_and_completion_walkers() {
+    let content = "country_event = {\n\toption = {\n\t\tfor_each_scope_loop = {\n\t\t\tarray = owned_states\n\t\t\tset_compliance = 50\n\t\t}\n\t}\n}\n";
+    let uri = "/mod/events/test.txt";
+    let (identifier, scopes) = identifier_scopes(content, uri, "set_compliance");
+    assert_eq!(identifier, "set_compliance");
+    assert!(
+        scopes.contains(&Scope::State),
+        "cursor walker must push the loop element scope, got {scopes:?}"
+    );
+    let (script, _) = crate::parser::parser::parse_script(content);
+    let (_, scopes) = crate::scope::scope_context::find_scope_context_at(
+        &script,
+        position_of(content, "set_compliance"),
+        scope::initial_scope_for_uri(uri),
+        &ScopeCtx::new(uri, None, None, None, None),
+    );
+    assert!(
+        scopes.contains(&Scope::State),
+        "completion walker must push the loop element scope, got {scopes:?}"
+    );
+}
+
 /// Control: without `state_target`, FROM is the country the decision is
 /// evaluated for, which is what hover showed before.
 #[test]
