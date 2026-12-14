@@ -82,6 +82,12 @@ pub enum Scope {
     /// Structural container for `common/on_actions/*.txt` (`on_actions = { }`). Its children are individual `on_*` blocks, each with its own runtime
     /// scope (Country / State / Character / Unit / Global).
     OnActions,
+    /// The `on_state_control_changed` hook. Behaves as Country for THIS and
+    /// ROOT (the new controller), but its `FROM.FROM` is the changed STATE:
+    /// vanilla comments state the convention at the head of these bodies
+    /// ("ROOT is new controller, FROM is old controller, FROM.FROM is state
+    /// ID") and every FROM.FROM body runs state triggers and effects.
+    OnStateControlChanged,
     /// File-level scope for `common/scripted_effects/*.txt`. Top level holds
     /// `my_effect = { ... }` definitions whose bodies are evaluated in the
     /// caller's scope. This scope skips HOM004 validation at the top level
@@ -132,6 +138,7 @@ impl Scope {
             Scope::CharacterCondition => "Character Condition",
             Scope::Polymorphic => "Polymorphic",
             Scope::OnActions => "On Actions",
+            Scope::OnStateControlChanged => "State Control Changed",
             Scope::ScriptedEffect => "Scripted Effect",
             Scope::ScriptedTrigger => "Scripted Trigger",
             Scope::ScriptedLocalisation => "Scripted Localisation",
@@ -147,6 +154,7 @@ impl Scope {
             Scope::FocusTree | Scope::NationalFocus | Scope::Technologies => Scope::Country,
             Scope::Combatant => Scope::Country,
             Scope::OnActions => Scope::Global,
+            Scope::OnStateControlChanged => Scope::Country,
             Scope::ScriptedEffect | Scope::ScriptedTrigger | Scope::ScriptedLocalisation => {
                 Scope::Country
             }
@@ -192,6 +200,7 @@ impl Scope {
             | Scope::FocusTree
             | Scope::Technologies
             | Scope::ScriptedLocalisation => Scope::Country,
+            Scope::OnStateControlChanged => Scope::Country,
             other => *other,
         }
     }
@@ -272,6 +281,9 @@ impl Scope {
             | "on_operative_on_mission_spotted"
             | "on_operative_detected_during_operation"
             | "on_operation_completed" => Some(Scope::Character),
+            // The one hook whose FROM.FROM is the changed state — see
+            // `Scope::OnStateControlChanged`.
+            "on_state_control_changed" => Some(Scope::OnStateControlChanged),
             // Country fallback for every other known on_action
             s if s.starts_with("on_") => Some(Scope::Country),
             _ => None,
@@ -949,6 +961,19 @@ impl ScopeStack {
             // event/effect fired this block. Default to Country since
             // most senders are countries.
             "FROM" => Some(Scope::Country),
+
+            // In `on_state_control_changed` FROM.FROM is the changed state
+            // (vanilla comments: "ROOT is new controller, FROM is old
+            // controller, FROM.FROM is state ID"); elsewhere chained FROM
+            // defaults to Country below.
+            "FROM.FROM"
+                if self
+                    .nodes
+                    .iter()
+                    .any(|n| n.scope_type == Scope::OnStateControlChanged) =>
+            {
+                Some(Scope::State)
+            }
 
             // Chained FROM references: FROM.FROM, FROM.FROM.FROM.
             // Also default to Country.

@@ -138,14 +138,14 @@ impl ValidationRule for V2ScopeRule {
             }
 
             // Stop-gap for state-scoped triggers the scope model still resolves
-            // as Country in contexts outside array loops: `on_state_control_changed`
-            // and `on_nuke_drop` meta-scopes (FROM.FROM / FROM are a state),
-            // `on_map_area` target_trigger, `any_state_in` / `any_state_of`
-            // iterators, inline collection `operators` limits in faction goals,
-            // and a few data-driven blocks. Array loops themselves now push
-            // their array's element scope (`resolve_block_entry_scope`), but
-            // removing this allowance before those families are modelled reports
-            // valid vanilla content across the corpus.
+            // as Country in contexts outside array loops: `on_nuke_drop`'s FROM
+            // is a state, `on_map_area` target_trigger, `any_state_in` /
+            // `any_state_of` iterators, inline collection `operators` limits in
+            // faction goals, and a few data-driven blocks. Array loops
+            // (`resolve_block_entry_scope`) and `on_state_control_changed`'s
+            // FROM.FROM are resolved properly now, but removing this allowance
+            // before those families are modelled reports valid vanilla content
+            // across the corpus.
             if key == "is_fully_controlled_by" && current_scope == Scope::Country {
                 return;
             }

@@ -43,6 +43,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **The `limit` inside `teleport_armies` is now checked on the army owner.** Country triggers in it, such as `original_tag` and `has_war_with`, no longer report HOM004 when the effect is called from a state.
 
+- **`FROM.FROM` inside `on_state_control_changed` now checks as a state.** State effects and triggers there, such as `set_compliance` and `is_owned_by`, no longer report HOM004.
+
 ## [v0.34.1] - 2026-12-13
 
 ### 🩹 Fixed

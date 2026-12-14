@@ -65,6 +65,98 @@ fn test_on_actions_scope_mapping() {
     );
     assert_eq!(Scope::on_action_scope("not_on_action"), None);
     assert_eq!(Scope::from_str("on_actions"), Scope::OnActions);
+    // on_state_control_changed is its own frame: FROM.FROM inside it is the
+    // changed state, while THIS/ROOT stay the new controller (Country).
+    assert_eq!(
+        Scope::on_action_scope("on_state_control_changed"),
+        Some(Scope::OnStateControlChanged)
+    );
+    assert_eq!(
+        Scope::OnStateControlChanged.effective_scope(),
+        Scope::Country
+    );
+}
+
+/// `on_state_control_changed`: ROOT is the new controller (Country), FROM is
+/// the old controller (Country), FROM.FROM is the changed state. State
+/// triggers and effects inside `FROM.FROM = { ... }` are valid; the vanilla
+/// comments repeat the convention at the head of every body.
+#[test]
+fn state_control_changed_from_from_is_the_state() {
+    let diags = walk_on_actions(
+        r#"on_actions = {
+            on_state_control_changed = {
+                effect = {
+                    if = {
+                        limit = {
+                            tag = SPU
+                            ROOT = { tag = SPU }
+                            FROM = { has_war_with = ROOT }
+                            FROM.FROM = { has_state_flag = spu_pending is_owned_by = SPU }
+                        }
+                        FROM.FROM = {
+                            clr_state_flag = spu_pending
+                            set_compliance = 50
+                        }
+                    }
+                }
+            }
+        }"#,
+        "/mod/common/on_actions/test.txt",
+    );
+    let bad: Vec<_> = diags
+        .iter()
+        .filter(|d| d.message.contains("is not valid in"))
+        .map(|d| d.message.clone())
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "state operations on FROM.FROM must be valid, got {bad:#?}"
+    );
+}
+
+/// Controls for the FROM.FROM rule: the hook's own scope stays Country (a state
+/// effect there is still reported), FROM stays Country (old controller), and
+/// another hook's FROM.FROM is still Country.
+#[test]
+fn state_control_changed_scope_controls() {
+    let diags = walk_on_actions(
+        r#"on_actions = {
+            on_state_control_changed = {
+                effect = {
+                    set_compliance = 50
+                    FROM = { set_compliance = 50 }
+                }
+            }
+        }"#,
+        "/mod/common/on_actions/test.txt",
+    );
+    let bad = diags
+        .iter()
+        .filter(|d| d.message.contains("is not valid in Country scope"))
+        .filter(|d| d.message.contains("set_compliance"))
+        .count();
+    assert_eq!(
+        bad, 2,
+        "top-level and FROM state effects in the hook belong to Country, got {diags:#?}"
+    );
+
+    let diags = walk_on_actions(
+        r#"on_actions = {
+            on_daily = {
+                effect = {
+                    FROM.FROM = { set_compliance = 50 }
+                }
+            }
+        }"#,
+        "/mod/common/on_actions/test.txt",
+    );
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.message.contains("set_compliance") && d.message.contains("Country")),
+        "FROM.FROM outside on_state_control_changed stays Country, got {diags:#?}"
+    );
 }
 
 #[test]
