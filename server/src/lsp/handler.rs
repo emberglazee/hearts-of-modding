@@ -10,6 +10,7 @@ use crate::backend::Backend;
 use crate::data::entity_lookup;
 use crate::lsp::call_hierarchy;
 use crate::lsp::document_symbols;
+use crate::lsp::folding_range_handler;
 use crate::lsp::rename;
 use crate::lsp::semantic_tokens;
 use crate::lsp::workspace_symbols;
@@ -218,6 +219,7 @@ impl LanguageServer for Backend {
                 workspace_symbol_provider: Some(OneOf::Left(true)),
                 call_hierarchy_provider: Some(CallHierarchyServerCapability::Simple(true)),
                 inlay_hint_provider: Some(OneOf::Left(true)),
+                folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
                 rename_provider: Some(OneOf::Right(RenameOptions {
                     prepare_provider: Some(true),
                     work_done_progress_options: WorkDoneProgressOptions::default(),
@@ -1307,6 +1309,27 @@ impl LanguageServer for Backend {
             )),
             _ => Ok(None),
         }
+    }
+
+    /// Folding ranges from the live buffer text: brace blocks, comment runs,
+    /// `###` sections and localization language bodies. No AST: the parser
+    /// drops comments inside blocks and the AST cache can lag behind the
+    /// did_change debounce.
+    async fn folding_range(&self, params: FoldingRangeParams) -> Result<Option<Vec<FoldingRange>>> {
+        let _guard = self.processing_guard();
+        let uri = params.text_document.uri.to_string();
+        let Some(content) = self.documents.get(&uri) else {
+            return Ok(None);
+        };
+        let text = content.as_str();
+        let ranges = if uri.ends_with(".yml") {
+            folding_range_handler::loc_folding_ranges(text)
+        } else if self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri)) {
+            folding_range_handler::line_folding_ranges(text)
+        } else {
+            folding_range_handler::script_folding_ranges(text)
+        };
+        Ok(Some(ranges))
     }
 
     async fn document_color(&self, params: DocumentColorParams) -> Result<Vec<ColorInformation>> {

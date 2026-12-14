@@ -2,6 +2,7 @@ pub mod call_hierarchy;
 pub mod code_action_handler;
 pub mod completion_handler;
 pub mod document_symbols;
+pub mod folding_range_handler;
 pub mod handler;
 pub mod hover_handler;
 pub mod inlay_hint_handler;

@@ -5,6 +5,12 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 | ℹ️ | If the last version here is not released yet, it's still in development. |
 |----|:-------------------------------------------------------------------------|
 
+## [v0.36.0] - 2026-12-15
+
+### ✨ Added
+
+- **Code folding for script, localization and map CSV files.** Braces fold a block while keeping its closing brace visible, runs of two or more comments fold as comments, and `###` section banners fold through the next banner. Localization files also fold the whole language block under the `l_<language>:` line.
+
 ## [v0.35.0] - 2026-12-14
 
 ### ✨ Added

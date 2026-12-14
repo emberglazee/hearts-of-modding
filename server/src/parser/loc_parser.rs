@@ -600,22 +600,25 @@ pub fn check_unnecessary_version(entry: &LocEntry) -> Option<LocDiagnostic> {
     None
 }
 
+/// `l_<language>:` headers accepted in localization files. Shared by
+/// structural validation and folding so the two lists cannot drift.
+pub(crate) const VALID_LOC_LANGUAGES: [&str; 10] = [
+    "l_english",
+    "l_braz_por",
+    "l_french",
+    "l_german",
+    "l_polish",
+    "l_russian",
+    "l_spanish",
+    "l_japanese",
+    "l_simp_chinese",
+    "l_korean",
+];
+
 pub fn validate_loc_file_structure(input: &str) -> Vec<LocDiagnostic> {
     let mut diagnostics = Vec::new();
 
     // Check for l_language header
-    let valid_languages = [
-        "l_english",
-        "l_braz_por",
-        "l_french",
-        "l_german",
-        "l_polish",
-        "l_russian",
-        "l_spanish",
-        "l_japanese",
-        "l_simp_chinese",
-        "l_korean",
-    ];
     let content_without_bom = input.strip_prefix('\u{feff}').unwrap_or(input);
 
     let mut header_found = false;
@@ -632,9 +635,9 @@ pub fn validate_loc_file_structure(input: &str) -> Vec<LocDiagnostic> {
             let parts: Vec<&str> = trimmed.split(':').collect();
             let lang = parts[0].trim();
             let lower = lang.to_ascii_lowercase();
-            if valid_languages.contains(&lang) {
+            if VALID_LOC_LANGUAGES.contains(&lang) {
                 header_found = true;
-            } else if valid_languages.contains(&lower.as_str()) {
+            } else if VALID_LOC_LANGUAGES.contains(&lower.as_str()) {
                 diagnostics.push(LocDiagnostic {
                     range: Range {
                         start_line: line_idx as u32,
@@ -663,7 +666,7 @@ pub fn validate_loc_file_structure(input: &str) -> Vec<LocDiagnostic> {
                     message: format!(
                         "Unknown Paradox language header: '{}'. Valid languages are: {}",
                         lang,
-                        valid_languages.join(", ")
+                        VALID_LOC_LANGUAGES.join(", ")
                     ),
                     severity: DiagnosticSeverity::Warning,
                     code: Some("unknown_language".to_string()),
