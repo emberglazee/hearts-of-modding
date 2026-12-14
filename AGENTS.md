@@ -1,6 +1,6 @@
 # Hearts of Modding
 
-VS Code extension for HOI4 modding. Two-part architecture: `client/` (TypeScript VS Code extension) + `server/` (Rust LSP server, `tower-lsp` + `tokio` + `tikv-jemallocator`, Rust 2024 edition).
+VS Code extension for HOI4 modding. Two-part architecture: `client/` (TypeScript VS Code extension) + `server/` (Rust LSP server, `tower-lsp-server` + `tokio` + `tikv-jemallocator`, Rust 2024 edition).
 
 ## Reference Docs (`hoi4-wiki/`)
 
@@ -19,23 +19,35 @@ These pages use Paradox Wiki markup (`{{version|1.12}}`, `{{path|events/}}`, `{{
 
 Categories roughly map to extension concerns: `documentation/triggers.md`, `documentation/effects.md`, `documentation/scopes.md` wire directly to `data/hoi4_data.rs` and `scope/scope.rs`; `documentation/localisation.md` to `parser/loc_parser.rs`; `scripting/event-modding.md`, `decision-modding.md`, `national-focus-modding.md` etc. inform scanner logic and semantic token behaviour.
 
+`docs/superpowers/specs/` carries approved design specs (e.g. definition blocks, game rules); `docs/design/` and `docs/plan/` hold earlier working notes.
+
 ## Build & Dev
 
 | Scope | Commands |
 |-------|----------|
 | Client | `cd client && npm install && npm run compile` |
-| Server | `cd server && cargo build --release` |
+| Server | `cd server && cargo build --release --locked` |
 | Both + VSIX | `cd client && npm run package` |
-| Rust tests | `cd server && cargo test` |
-| Rust lint | `cd server && cargo clippy --all-targets -- -D warnings` |
-| Rust check | `cd server && cargo check --all-targets` |
-| Rust format | `cd server && cargo fmt` |
+| Rust tests | `cd server && cargo test --locked --bin hom-lsp` — the bin target holds the suite; plain `cargo test` also runs empty secondary targets whose `0 tests` block can be the last output |
+| Rust lint | `cd server && cargo clippy --all-targets --locked -- --deny warnings` (CI runs this same command on Linux + Windows; bare `cargo clippy` passes code CI rejects) |
+| Rust check | `cd server && cargo check --all-targets --locked` |
+| Rust format | `cd server && cargo fmt` (CI checks `cargo fmt --check`) |
+| CLI analysis | `server/target/release/hom-lsp analyze <file> [--json] [--tokens] [--game <install>] [--no-game] [--workspace <mod root>] [--styling] [--scope-validation] [--no-scope-validation]` |
 
-Client helpers in `package.json`: `npm run cargo:test`, `cargo:check`, `cargo:fmt`, `cargo:clippy` (run from `client/`; `cargo:clippy` is `--all-targets -- -D warnings` — bare `cargo clippy` passes code that CI rejects).
+Client helpers in `package.json`: `npm run cargo:test`, `cargo:check`, `cargo:fmt`, `cargo:clippy` (run from `client/`), plus `check-all` (lint fix + fmt + check + clippy + test) and `check-all-package`.
 
-**VS Code debugging:** Use "Launch Extension" config (`.vscode/launch.json`). Falls back to `../server/target/release/server` if `client/server-bin/` not found.
+**Toolchain:** Rust 2024 edition; `rust-toolchain.toml` pins **1.99.0** (rustfmt + clippy) and CI's `dtolnay/rust-toolchain@1.99.0` refs (4 in `.github/workflows/server-build.yml`) must be bumped together. `server/Cargo.toml` `rust-version = "1.95"` is the floor forced by `sysinfo`. Node >= 20.19 (CI uses Node 24).
 
-**Validation-rule test convention:** never hand-build a `ValidationContext` literal — the struct has ~35 fields and every new field breaks each literal. Use the shared builder instead: tests in `src/tests/` use `crate::test_support::TestCtx` (e.g. `TestCtx::new().with_file(path, content).walk(input, uri, scope, rules, visitors)`); rule modules' own `#[cfg(test)]` blocks use the same builder via `crate::test_support` (`TestCtx`, or `TestCtxRef` via `wrap_ref` when seeding an external `&ScannerData`). Prefer `.with_file(...)` (runs the real incremental scanner) over hand-stuffing DashMaps; promote a repeated raw seed to a named `with_*` method (e.g. `with_unit_types`, `with_ideas`, `with_event_namespaces`).
+**CLI analysis (`server/src/cli_analyze.rs`):** `hom-lsp analyze <file>` (or a bare `<file>`) drives the same `Backend` over an in-process socket — same scanners, rules and diagnostics payload as the editor, no JSON-RPC framing and no client handshake. Exit codes: 0 clean, 1 diagnostics found, 2 could not analyse. Always pass `--workspace <mod root>` when analysing a copy outside the mod tree (otherwise every entity/tag/idea resolves as unknown); keep the `--workspace` directory small — with no `--workspace` the analysed file's parent becomes the scan root.
+
+**CI / Release:**
+- `build.yml` (push to main / PR): reusable `server-build.yml` runs `check` on Linux + Windows (`cargo fmt --check`, `cargo clippy --all-targets --locked -- --deny warnings`), `test` on 5 native targets (`cargo test --locked`: linux amd64, linux arm64, windows amd64, windows arm64, macos arm64), then builds 6 release binaries from 5 jobs (macos amd64 cross-built from the arm64 runner). Plus `lint-client` (`eslint`), `version-sync` (`client/package.json` == `server/Cargo.toml`), `package-extension` (stages the 3 primary binaries into `client/server-bin/`, packages the VSIX, writes `SHA256SUMS`).
+- `release.yml` (`workflow_dispatch`, inputs `bump` patch/minor/major/none): the `bump` job is the ONLY writer of version files — `npm version --no-git-tag-version` in `client/` (rewrites `package.json` + `package-lock.json`), mirrors the version into `server/Cargo.toml` and the single `hom-lsp` version line in `server/Cargo.lock` (churn guard: exactly 1 added + 1 removed line), refuses an already-tagged version, and requires the matching `## [v<version>]` section in `CHANGELOG.md` before pushing. Downstream builds from the bump commit SHA; publishes the VSIX (3 bundled primaries), standalone binaries for all 6 combos + `SHA256SUMS`, the GitHub release, and the Open VSX package. Never hand-edit version files — only write the CHANGELOG section; `bump = none` re-releases an already-bumped tree.
+- `requeue-starved.yml`: re-queues a failed Build run when its only failures are never-acquired runner jobs (GitHub's macOS runner starvation cancels jobs with zero steps, `runner_id: 0`); deliberately not wired to Release.
+
+**VS Code debugging:** Use "Launch Extension" config (`.vscode/launch.json`). Binary resolution order falls back to `../server/target/release/hom-lsp`, then `../server/target/debug/hom-lsp`, if `client/server-bin/` has no binary for the platform.
+
+**Validation-rule test convention:** never hand-build a `ValidationContext` literal — the struct has 40 fields and every new field breaks each literal. Use the shared builder instead: tests in `src/tests/` use `crate::test_support::TestCtx` (e.g. `TestCtx::new().with_file(path, content).walk(input, uri, scope, rules, visitors)`); rule modules' own `#[cfg(test)]` blocks use the same builder via `crate::test_support` (`TestCtx`, or `TestCtxRef::wrap_ref` when seeding an external `&ScannerData`). Prefer `.with_file(...)` (runs the real incremental scanner) over hand-stuffing DashMaps; promote a repeated raw seed to a named `with_*` method (e.g. `with_unit_types`, `with_ideas`, `with_event_namespaces`, `with_sprites`, `with_provinces`).
 
 ## Architecture
 
@@ -43,18 +55,19 @@ Client helpers in `package.json`: `npm run cargo:test`, `cargo:check`, `cargo:fm
 
 ```
 server/src/
-├── main.rs               # LSP entrypoint, module decls, jemalloc, UTF-16 utils, CancellationToken
+├── main.rs               # LSP entrypoint + CLI `analyze` dispatch, module decls, jemalloc, UTF-16 utils, CancellationToken
 ├── lib.rs                # (empty — binary crate; tests live in --bin hom-lsp)
-├── backend.rs            # Backend struct + ValidationCtx + AST cache + compute_pool (Rayon) + FxHashMap
+├── cli_analyze.rs        # in-process `hom-lsp analyze` over a private socket (same Backend, no transport setup)
+├── backend.rs            # Backend struct + ValidationCtx + AST/loc caches + compute_pool (Rayon) + entity/completion caches
 ├── config.rs             # Config struct (ArcSwap + AtomicBool + AtomicU8 log_level + Regex fields)
 ├── log_level.rs          # LogLevel enum (error/warn/info/debug/trace, AtomicU8)
 ├── test_support.rs       # TestCtx / TestCtxRef builders for ValidationContext
 ├── data/                 # Static databases & shared data
 │   ├── mod.rs
-│   ├── hoi4_data.rs      # Static DB — triggers/effects/scopes/modifiers/loc_commands (hoi4_data.json, minified at build.rs)
+│   ├── hoi4_data.rs      # Static DB — triggers/effects/modifiers + definitions + keyword/transparent block types + dynamic variables (hoi4_data.json, minified at build.rs); leader-role schema tables
 │   ├── focus_filters.rs  # Focus search-filter definitions
-│   ├── scanner_data.rs   # ScannerData struct (40+ DashMap/DashSet/ArcSwap fields + event/tech dep graphs)
-│   ├── entity_lookup.rs  # Adapter over &ScannerData — find_definition, entity_at, etc.
+│   ├── scanner_data.rs   # ScannerData struct (110 fields: DashMaps/DashSets/ArcSwap, per-path reverse indexes, event/tech dep graphs)
+│   ├── entity_lookup.rs  # Adapter over &ScannerData — find_definition, entity_at, EntityKind enum, etc.
 │   ├── interner.rs       # String interning (InternedStr = Arc<str>) for DashMap keys
 │   └── layered_value.rs  # VFS layering: LayeredValue<T> preserves vanilla→mod→submod layers
 ├── lsp/                  # LSP protocol handlers
@@ -76,18 +89,18 @@ server/src/
 │   ├── loc_parser.rs     # Localization .yml parser
 │   ├── defines_parser.rs # Game defines parser (common/defines/*)
 │   └── csv_parser.rs     # CSV file parser
-├── scanner/              # File scanners + orchestration (~42 modules)
+├── scanner/              # File scanners + orchestration (48 files: 41 entity scanners + dep graphs, overlay, incremental, orchestrator, registry)
 │   ├── mod.rs            # Registry — re-exports all scanner modules
+│   ├── registry.rs       # `for_each_standard_scanner!` macro: the master list of 1:1 scanner modules
 │   ├── orchestrator.rs   # Orchestrates all scans + load_assets
 │   ├── incremental_scanner.rs # Partial rescans for changed files + remove_path (incl. DecisionCategories, event/tech dep-graph cleanup)
 │   ├── file_overlay.rs   # FileOverlay VFS — file-level override for script scanning
-│   ├── registry.rs       # Scanner registry helpers
 │   ├── event_dep_graph.rs # Event call-graph (forward + reverse edges)
 │   ├── tech_dep_graph.rs # Technology prerequisite graph
 │   ├── ability_scanner, ace_scanner, achievement_scanner, adjacency_scanner
 │   ├── ai_area_scanner, ai_strategy_plan_scanner, bop_scanner
 │   ├── building_scanner, character_scanner, continent_scanner
-│   ├── country_scanner, decision_scanner
+│   ├── country_scanner, decision_scanner, equipment_scanner
 │   ├── event_scanner, event_namespace_scanner
 │   ├── focus_scanner, gfx_scanner
 │   ├── idea_scanner, ideology_scanner, logistics_scanner
@@ -104,17 +117,16 @@ server/src/
 │   ├── mod.rs
 │   ├── scope.rs          # Scope enum + ScopeStack / resolve_entry_scope (ScopeCtx maps are Option)
 │   └── scope_context.rs  # Scope-aware hover context
-├── rules/                # Validation rules (trait-based + AstVisitor-based) — 25+ modules
-│   ├── mod.rs            # ValidationContext struct + ValidationRule trait
+├── rules/                # Validation rules (trait-based + AstVisitor-based) — 29 rule modules + mod.rs/visitor.rs
+│   ├── mod.rs            # ValidationContext struct + ValidationRule trait + ParentContext
 │   ├── visitor.rs        # AstVisitor trait + centralized walk_script() (single AST traversal)
 │   ├── abilities.rs, aces.rs, achievements.rs, ai_areas.rs, buildings.rs
 │   ├── characters.rs, country_metadata.rs, country_tags.rs
-│   ├── decisions.rs, events.rs
-│   ├── focus_search_filters.rs, gfx_textures.rs
-│   ├── ideas.rs, ideologies.rs
-│   ├── localization.rs, oob_regiments.rs, portraits.rs, provinces.rs
-│   ├── sounds.rs, sprites.rs, state_definitions.rs, terrains.rs, traits.rs
-│   ├── v2_scope.rs, variables.rs
+│   ├── decisions.rs, events.rs, focus_cost.rs, focus_search_filters.rs
+│   ├── gfx_textures.rs, ideas.rs, ideologies.rs, leader_role_skills.rs
+│   ├── localization.rs, oob_regiments.rs, on_actions.rs, portraits.rs
+│   ├── provinces.rs, sounds.rs, sprites.rs, state_definitions.rs
+│   ├── strategic_regions.rs, terrains.rs, traits.rs, v2_scope.rs, variables.rs
 ├── validation/           # Formatting & semantic validation
 │   ├── mod.rs
 │   ├── advanced_validation.rs  # Diagnostic code constants (HOM001–HOM9001)
@@ -122,92 +134,103 @@ server/src/
 │   └── modifier_format.rs # Modifier display formatting
 ├── utils/                # Utility modules (10 files + mod.rs)
 │   ├── mod.rs
-│   ├── lsp_convert.rs    # RangeMapper (byte→UTF-16 col), location/position helpers
+│   ├── lsp_convert.rs    # RangeMapper (byte→UTF-16 col), to_byte_position, location/position helpers
 │   ├── line_index.rs     # Precomputed index: O(1) UTF-16↔byte offset lookups for a line
 │   ├── color_utils.rs    # Color-related utilities
 │   ├── enhanced_color.rs # Enhanced color parsing
-│   ├── fs_util.rs        # File system helpers
+│   ├── fs_util.rs        # File system helpers (incl. WalkedDirs cycle guard)
 │   ├── loc_preview.rs    # Localization preview rendering
 │   ├── map_config.rs     # Map configuration helpers
 │   ├── modifier_display.rs # Modifier display formatting
 │   ├── mod_registry.rs   # Paradox mod registry path detection + submod resolution
 │   └── symbol_search.rs  # Symbol search utilities
-└── tests/                # 479 tests across 22 modules
+└── tests/                # 38 test modules (+ mod.rs); 715 #[test] fns in src (315 here, 400 inline across 52 files)
     ├── mod.rs
-    ├── abilities.rs, backend.rs, dependency_resolution.rs
-    ├── events.rs, formatting.rs, ideas.rs
-    ├── loc_columns.rs, loc_dups.rs, loc_empty.rs, loc_version.rs
-    ├── on_actions.rs, oob_regiments.rs, parser_skip.rs
-    ├── provinces.rs, red_reserved.rs, registry.rs
-    ├── scripted_loc.rs, technology.rs, units.rs
-    └── utf16_conversion.rs, variables.rs
+    ├── abilities.rs, backend.rs, cursor_scope_flags.rs
+    ├── decision_activation.rs, decision_highlight.rs, decision_state_target.rs
+    ├── dependency_resolution.rs, events.rs, filename_checksum.rs
+    ├── formatting.rs, history_countries_scope.rs, hover_scripted.rs
+    ├── ideas.rs, ideologies.rs, leader_role_skills.rs
+    ├── loc_columns.rs, loc_dups.rs, loc_empty.rs, loc_escapes.rs
+    ├── loc_format.rs, loc_version.rs, map_crossfile.rs, on_actions.rs
+    ├── oob_regiments.rs, parser_skip.rs, provinces.rs, red_reserved.rs
+    ├── registry.rs, scope_blocks.rs, scope_parameters.rs
+    ├── scripted_loc.rs, strategic_region_scope.rs, technology.rs
+    ├── units.rs, utf16_conversion.rs, vanilla_scope_families.rs
+    └── variables.rs, workspace_diagnostics.rs
 ```
 
 **Key data flow:**
 
-1. `main.rs` → `Backend::new()` → `config.rs` + `scanner_data.rs` + `compute_pool` (bounded Rayon pool) + `token_keywords`/`entity_token_context` (ArcSwap)
-2. `scanner::orchestrator` runs ~40 parallel scanners, populates `ScannerData` DashMaps (vanilla → mod → submod layers via `LayeredValue`); `data/hoi4_data.json` is embedded at compile time via `include_str!` (minified in `build.rs` into `OUT_DIR`)
-3. `lsp::handler` receives LSP requests, uses debounced AST cache (`document_asts`) with per-document `CancellationToken` to cancel stale parses
-4. Semantic processing uses centralized `walk_script()` from `rules/visitor.rs` — single AST traversal calls both `AstVisitor` hooks + `ValidationRule::check_assignment`, replacing per-rule recursive walks. Heavy validation is dispatched to `compute_pool` via `ValidationCtx` (`Arc`-wrapped shared fields, `ArcSwap` roots) so the tokio event loop stays free
-5. `ValidationRule::check_block` now handles only top-level cross-entry analysis (no recursion)
-6. `validation::formatting` collects + applies style fixes
-7. `scope::scope` tracks scope stacks for context-aware validation & completions (unified path — see below)
-8. `did_change_watched_files` handles external file ops via incremental scanner + `LayeredValue` removal
+1. `main.rs`: a positional file path dispatches to `cli_analyze::run` (same `Backend`); otherwise it starts the stdio LSP `Server` with `LspService::new(Backend::new)`. `Backend::new()` builds `config.rs` + `ScannerData` + bounded `compute_pool` (Rayon) + `base_token_keywords`/`token_keywords`/`entity_token_context` (ArcSwap) + completion entity cache.
+2. `scanner::orchestrator` runs the scanner modules in parallel (entity scanners driven by the `for_each_standard_scanner!` macro + custom scans), populates `ScannerData` DashMaps (vanilla → dependency mods → workspace via `LayeredValue`); `data/hoi4_data.json` is embedded at compile time via `include_str!` (minified in `build.rs` into `OUT_DIR`). It holds `triggers` (~600), `effects` (~580), `modifiers` (~880), `definitions` (34 `BlockSchema`s — declarative definition blocks, separate from invocable entities), `scopes`, `keyword_block_types`, `transparent_block_types`, `dynamic_variables`.
+3. `lsp::handler` receives LSP requests, uses debounced AST cache (`document_asts`) + loc parse cache (`document_locs`, open docs only) with per-document `CancellationToken` to cancel stale parses; `client_workspace_roots` is captured from `initialize` (`workspaceFolders`, falling back to `rootUri`) and is the only valid source of "the workspace root".
+4. Semantic processing uses centralized `walk_script()` from `rules/visitor.rs` — single AST traversal calls both `AstVisitor` hooks + `ValidationRule::check_assignment`, replacing per-rule recursive walks. Heavy validation is dispatched to `compute_pool` via `ValidationCtx` (`Arc`-wrapped shared fields, `ArcSwap` roots) so the tokio event loop stays free; `run_in_compute_pool` wraps closures in `catch_unwind` and uses a oneshot.
+5. `ValidationRule::check_block` handles only top-level cross-entry analysis (no recursion); `AstVisitor` rules cover per-node recursion (`BuildingRule`, `CharacterRule`, `EventValidationRule`, `DecisionsRule`, `StrategicRegionRule`, etc. — registered in `Backend::check_semantic` alongside the `ValidationRule` list).
+6. `validation::formatting` collects + applies style fixes.
+7. `scope::scope` tracks scope stacks for context-aware validation, hover, completion and goto-definition — shared `scope::scope::initial_scope_for_uri(uri)` per-file-type initial scope plus `ScopeStack::resolve_entry_scope(key, &ScopeCtx)` (no parallel resolver).
+8. `did_change` / `did_save` / `did_change_watched_files` update scanner data through `incremental_scanner` and refresh every derived cache (token keywords, entity token context, completion cache) — never leave a scanner-derived cache stale after an edit.
 
 ## Extension
 
-- **Version:** `0.28.0` — `client/package.json` is the single source of truth; `server/Cargo.toml` is kept in sync.
-- **Edition:** Rust 2024 (server/Cargo.toml).
-- **Allocator:** `tikv-jemallocator` via fork at `emberglazee/jemallocator` (rev pinned in `[patch.crates-io]`; Windows MSVC path + `aarch64-pc-windows-msvc` support via the `fix-aarch64-msvc` branch — `gnu_target()` maps it to the `aarch64-w64-mingw32` alias so jemalloc's `config.sub` accepts the host). Keep the fork rev bump in sync with `client/package.json`'s version workflow. Do NOT gate jemalloc off any target without re-checking the fork's `gnu_target()` mapping first.
-- **Activation:** `workspaceContains:./descriptor.mod` — root-only glob. Extension activates on detection; LSP then auto-starts unless `hoi4.lsp.enabled` is false (user gets a prompt on first open if disabled). Toggle with `Hearts of Modding: Toggle LSP` command.
-- **Key settings:** `hoi4.lsp.enabled`, `hoi4.lsp.suppressDisabledPrompt`, `hoi4.gamePath`, `hoi4.modPaths`, `hoi4.modRegistryPath`, `hoi4.validator.ignoreFiles`, `hoi4.validator.ignoreLocalization`, `hoi4.validator.workspaceScan.enabled`, `hoi4.validator.scopeValidationEnabled` (off by default, HOM004), `hoi4.styling.enabled`, `hoi4.styling.cosmeticLocalizationIndentation`, `hoi4.logLevel` (error/warn/info/debug/trace, default info), `hoi4.showMemoryUsage.enabled`, `hoi4.themePromptDismissed`.
-- **Commands:** `Toggle LSP`, `Set Game Path`, `Toggle Styling Checks`, `Toggle Workspace Scan`, `Toggle Scope Validation`, `Show Memory Usage`, `Toggle Workspace Theme`, `Show Log Panel`.
-- **Languages:** `hoi4` (`**/common/**/*.txt`, `**/events/**/*.txt`, `**/history/**/*.txt`, `**/map/**/*.txt`, `**/gfx/**/*.txt`, etc.), `hoi4-localisation` (`**/localisation/**/*.yml`), `hoi4-csv` (`**/map/**/*.csv`), `cwt`.
+- **Version:** `0.35.0` — `client/package.json` and `server/Cargo.toml` are kept in sync (CI `version-sync` gate); the release `bump` job writes `package.json`, `package-lock.json`, `server/Cargo.toml` and `server/Cargo.lock` in one commit. Do not bump versions by hand.
+- **Edition:** Rust 2024 (`server/Cargo.toml`); toolchain pinned in `rust-toolchain.toml` (1.99.0).
+- **Allocator:** `tikv-jemallocator` 0.8.0 via the `emberglazee/jemallocator` fork (both `tikv-jemallocator` and `tikv-jemalloc-sys` patched in `[patch.crates-io]` at rev `034f0b2d`, bundled jemalloc 5.4.0). Do NOT gate jemalloc off any target without re-checking the fork's `gnu_target()` mapping first (jemalloc-sys hardcodes Unix host triples, incl. `aarch64-pc-windows-msvc` → `aarch64-w64-mingw32`).
+- **Activation:** `workspaceContains:./descriptor.mod` — root-only glob. Extension activates on detection; LSP then auto-starts unless `hoi4.lsp.enabled` is false (user gets a prompt on first open if disabled). Toggle with `Hearts of Modding: Toggle LSP` command. All lifecycle transitions are serialized through a promise chain (`serialize()` in `extension.ts`) — `isRunning()` is blind during `Starting`/`Stopping`; a second toggle must see the decision locked, not just the action.
+- **Key settings:** `hoi4.lsp.enabled`, `hoi4.lsp.suppressDisabledPrompt` (client-side prompt-dismissal), `hoi4.gamePath`, `hoi4.modPaths`, `hoi4.modRegistryPath`, `hoi4.validator.ignoreFiles`, `hoi4.validator.ignoreLocalization`, `hoi4.validator.workspaceScan.enabled`, `hoi4.validator.scopeValidationEnabled` (off by default, HOM004), `hoi4.styling.enabled`, `hoi4.styling.cosmeticLocalizationIndentation`, `hoi4.logLevel` (error/warn/info/debug/trace, default info), `hoi4.showMemoryUsage.enabled`, `hoi4.themePromptDismissed` (client-side prompt-dismissal).
+- **Commands:** `Toggle LSP`, `Set Game Path`, `Toggle Styling Checks`, `Toggle Workspace Scan`, `Toggle Scope Validation`, `Show Memory Usage`, `Toggle Workspace Theme`, `Show Log Panel` (ids `hearts-of-modding.*`).
+- **Languages:** `hoi4` (`**/common/**/*.txt`, `**/country_metadata/**/*.txt`, `**/music/**/*.txt`, `**/portraits/**/*.txt`, `**/events/**/*.txt`, `**/map/**/*.txt`, `**/map/**/*.map`, `**/history/**/*.txt`, `**/script/**/*.txt`, `**/gfx/**/*.txt`, `**/descriptor.mod`; extensions `.gui`, `.gfx`, `.asset`), `hoi4-localisation` (`**/localisation/**/*.yml`), `hoi4-csv` (`**/map/**/*.csv`), `cwt` (`.cwt`). `configurationDefaults` sets `files.associations` `**/gfx/fonts/**/*.txt` → `plaintext` (carve-out from the broad `gfx` glob; `filenamePatterns` has no negation) and `editor.acceptSuggestionOnEnter: off` + `editor.wordBasedSuggestions: off` for all four languages (prevents completion Enter hijack inside `key = {}`).
+- **Client source:** `extension.ts` (activation, binary resolution/download/checksum/provenance, serialized lifecycle, commands, watchers, status bar, log panel), `logPanel.ts` (HoM Log webview), `bomChecker.ts` (client-side per-save BOM checks on open `.yml` files, raw-byte read because VS Code strips BOM from text buffers; server also emits HOM6005 from workspace scan), `locColorDecorator.ts` (loc `§X` colour + escape decorations).
+- **Distribution** ships binaries as `hom-lsp-<os>-<arch>[.exe]` (e.g. `hom-lsp-linux-amd64`, `hom-lsp-win-arm64.exe`). CI builds 6 combos from 5 jobs — linux (`ubuntu-latest` amd64, `ubuntu-24.04-arm` arm64), windows (`windows-latest` amd64, `windows-11-arm` arm64), macos arm64 (`macos-latest`), plus macos amd64 cross-built from the arm64 runner. The VSIX bundles the 3 primary combos (`hom-lsp-linux-amd64`, `hom-lsp-win-amd64.exe`, `hom-lsp-macos-arm64`) in `client/server-bin/`; ALL 6 are published as standalone release assets alongside the VSIX and `SHA256SUMS`. The client resolves the binary by `(platform, arch)`: bundled if present, else cached in `globalStorageUri/hom-lsp/<extension version>/`, else downloads from the pinned `v<installed version>` release (falling back to `releases/latest`) into that cache, then local build fallbacks. Downloads enforce an overall 150 s budget (15 s checksum / 120 s binary per-request caps), write `.part` then rename, verify SHA-256 against the SAME base's `SHA256SUMS` with three states (404 `absent` may install unverified for older releases; 5xx/timeout `unavailable` retries/does not install; mismatch is terminal and never falls through to `latest`), and record origin in a `<binary>.origin` sidecar. Startup banner logs `Hearts of Modding v<ext> — hom-lsp v<srv> (<source>)`; a bundled version mismatch warns (stale `server-bin/`), local builds log info only, local-debug warns about slowness.
+- **Packaging** does NOT copy `server/assets/` into `client/server-bin/` — `hoi4_data.json` is embedded into the binary at compile time (`include_str!` via `server/build.rs`, which minifies it into `OUT_DIR` first). `client/scripts/stage-binary.mjs` stages the native build for local `npm run package` and removes any stale `server-bin/assets` copy.
 
 ## Gotchas
 
 - **String interning:** All DashMap keys use `InternedStr` (`Arc<str>`) from `data/interner.rs`. All scanner entity `path` fields use `InternedStr`. `HasPath::path()` derefs to `&str` automatically. A reverse file-path index (`retain_path!` macro) provides O(K) incremental updates instead of DashMap::retain O(N). The interner has a garbage collector for strings no longer referenced (can be triggered via `Interner::collect`).
-- **UTF-16/UTF-8:** LSP uses UTF-16 code units, Rust uses UTF-8. The O(n) conversion functions (`byte_offset_to_utf16`, `utf16_to_byte_offset`) are in `main.rs`. For repeated conversions within the same line, use `utils/line_index.rs` (`LineIndex`) which precomputes the mapping for O(1) lookups — referenced in the doc comments on the main.rs functions. **For LSP emission** (diagnostics, hover, rename, symbols), use `utils/lsp_convert.rs::RangeMapper` (see below) — never pass `ast::Range` byte columns straight into `Position.character`. The legacy byte-based `ast_range_to_lsp` survives only as dead plumbing for the always-empty `related_information` path; new code must use `RangeMapper`. **For LSP inception** (comparing the client cursor to byte-based AST/loc ranges, e.g. `is_pos_in_range`), convert the UTF-16 `Position.character` to byte with `utils/lsp_convert.rs::to_byte_position(content, pos)` first — `is_pos_in_range` now requires a byte column and documents it. Sites fixed to convert at entry: `entity_at` (takes `content`), `find_identifier_at`/`scope_context` `find_*_at`, and the `.yml` loc hover. Do not shadow the global hover `position`; scripts use `find_identifier_at` which self-converts — double-converting corrupts multibyte lines.
-- **Semantic tokens** override TextMate grammars. Provide highlighting for `.yml` localization files too (`lsp/semantic_tokens.rs`). `.csv` map files (definition.csv, adjacencies.csv) also get semantic tokens. Semantic tokens use triggers/effects/modifiers from `data/hoi4_data.rs` + scanner data as the single source of truth for keyword highlighting. Loc semantic token extraction uses byte-scanning (0xC2 0xA7 for §, no regex) — handles §X color codes, [...], $...$, \\n, and escaped quotes. Dynamic keywords (ideology-derived `_drift` etc.) are built into `token_keywords` (ArcSwap) after each scan.
+- **UTF-16/UTF-8:** LSP uses UTF-16 code units, Rust uses UTF-8. The O(n) conversion functions (`byte_offset_to_utf16`, `utf16_to_byte_offset`) are in `main.rs`. For repeated conversions within the same line, use `utils/line_index.rs` (`LineIndex`) which precomputes the mapping for O(1) lookups. **For LSP emission** (diagnostics, hover, rename, symbols), use `utils/lsp_convert.rs::RangeMapper` — never pass `ast::Range` byte columns straight into `Position.character`. The legacy byte-based `ast_range_to_lsp` survives only as dead plumbing for the always-empty `related_information` path; new code must use `RangeMapper`. **For LSP inception** (comparing the client cursor to byte-based AST/loc ranges, e.g. `is_pos_in_range`), convert the UTF-16 `Position.character` to byte with `utils/lsp_convert.rs::to_byte_position(content, pos)` first. Do not shadow the global hover `position`; scripts use `find_identifier_at` which self-converts — double-converting corrupts multibyte lines.
+- **Semantic tokens** override TextMate grammars. Provide highlighting for `.yml` localization files too (`lsp/semantic_tokens.rs`). `.csv` map files (definition.csv, adjacencies.csv) also get semantic tokens. Semantic tokens use triggers/effects/modifiers from `data/hoi4_data.rs` + scanner data + `definitions` block schemas as the single source of truth for keyword highlighting. Loc semantic token extraction uses byte-scanning (0xC2 0xA7 for §, no regex) — handles §X color codes, [...], $...$, `\\n`, and escaped quotes. Dynamic keywords (ideology-derived `_drift`/`_popularity`, building prefixes, modifier keys built from scanner data) are rebuilt into `token_keywords` (ArcSwap) after each scan while `base_token_keywords` stays immutable.
+- **Inlay hints** (`lsp/inlay_hint_handler.rs`): first use is an idea's `picture = <name>` — renders the implicit `GFX_idea_` prefix as virtual text (not an edit; range-filtered to the requested visible range; recognizes idea nesting via `visitor::is_idea_structure_key`, matching the validator). The prefix rule lives once in `rules::sprites::idea_picture_sprite_name` and is shared by validation and highlighting. vscode-languageclient registers the inlay-hint feature itself — the client has no code for it.
 - **TextMate grammar** (`client/syntaxes/hoi4.tmLanguage.json`) is deliberately **minimal** — only structural patterns (comments, strings, numbers, operators, punctuation, GUI keywords). All effect/trigger/modifier/block name highlighting comes from semantic tokens. Do not add keyword lists to TextMate.
 - **YAML files** can be parsed by the HOI4 script parser (similar syntax). Handle indentation separately — force `script_opt = None` for YAML in bulk fixes.
-- **Distribution** ships binaries as `hom-lsp-<os>-<arch>[.exe]` (e.g. `hom-lsp-linux-amd64`, `hom-lsp-win-arm64.exe`). CI builds 6 combos natively — linux (x64 `ubuntu-latest`, arm64 `ubuntu-24.04-arm`), windows (x64 `windows-latest`, arm64 `windows-11-arm`), macos (arm64 `macos-latest`) — with macOS amd64 cross-built from the arm64 macos runner (GitHub's Intel mac runners are scarce). The VSIX bundles the 3 primary combos (`hom-lsp-linux-amd64`, `hom-lsp-win-amd64.exe`, `hom-lsp-macos-arm64`) in `client/server-bin/`, and ALL 6 are published as standalone release assets alongside the VSIX. The client resolves the binary by `(platform, arch)` → bundled if present, else downloads the matching asset from the GitHub release (pinned to `v<installed version>`, falling back to `latest`) into `globalStorageUri/hom-lsp/<version>/`. `client/scripts/stage-binary.mjs` stages the native build for local `npm run package`.
-- **Packaging** does NOT copy `server/assets/` into `client/server-bin/` — `hoi4_data.json` is embedded into the binary at compile time (`include_str!` via `server/build.rs`, which minifies it into `OUT_DIR` first). A `server-bin/assets` copy would be dead weight in the VSIX; `client/scripts/stage-binary.mjs` removes any stale copy from older packaging runs.
-- **Localization:** Escaped quotes (`\"`) must be handled to avoid truncation. Version numbers (`:0`) are cosmetic only. Newline (`\n`) and escaped double-quote highlighting is now supported. BOM validation (HOM6005) checks that `.yml` files carry exactly one UTF-8 BOM — verified against vanilla (2073/2073 carry exactly one).
-- **Workspace-wide rename** searches both open docs AND unopened workspace files. Unopened files are read from disk and parsed second. Only mod dir (`.`), not game path.
-- **Validation system:** Uses a `ValidationRule` trait with `check_assignment` / `check_block` hooks, plus a newer `AstVisitor` trait with `enter_assignment` / `exit_assignment` / `after_walk` hooks. Both share one centralized AST traversal via `rules::visitor::walk_script()`. Rules are registered in `Backend::check_semantic` and receive a `ValidationContext` with all scanner data refs. Diagnostic codes prefixed HOM (HOM001–HOM9001) defined in `validation/advanced_validation.rs`. **Rules must emit diagnostic ranges via `ctx.range(&ast::Range)`** — the `ValidationContext` carries a `RangeMapper` (`range_mapper`) so squiggle columns are UTF-16-correct; do not call `ast_range_to_lsp` from rules.
-- **AST caching:** `Backend` keeps a `document_asts: DashMap<String, (Arc<ast::Script>, Vec<(String, ast::Range)>)>` — parsed ASTs are cached per URI. Each document also gets a `CancellationToken` in `document_cancellation_tokens` so that stale AST parses (from rapid editing) are cancelled. For unopened workspace files, ASTs are parsed on demand and not cached. `did_change` is debounced to avoid parse storms.
+- **Localization:** Escaped quotes (`\"`) must be handled to avoid truncation. Version numbers (`:0`) are cosmetic only. Newline (`\n`) and escaped double-quote highlighting is supported. BOM validation (`HOM6005`) checks that `.yml` files carry exactly one UTF-8 BOM — verified against vanilla (2073/2073 carry exactly one). Loc bracket validation must tolerate multibyte scope text (e.g. `[未割り当て]`, `[не назначено]`) — a non-ASCII line must not abort checking that file.
+- **Workspace-wide rename** searches open docs AND unopened workspace files collected in `scanner_data.workspace_files` (`collect_workspace_files` uses the client workspace folders — never CWD, never game path). Unopened files are read from disk and parsed second.
+- **Validation system:** Uses a `ValidationRule` trait with `check_assignment` / `check_block` hooks, plus an `AstVisitor` trait with `enter_assignment` / `exit_assignment` / `after_walk` hooks. Both share one centralized AST traversal via `rules::visitor::walk_script()`. Rules are registered in `Backend::check_semantic` (visitor list + rule list) and receive a `ValidationContext` with scanner data refs. Diagnostic codes prefixed HOM (HOM001–HOM6007) defined in `validation/advanced_validation.rs`. **Rules must emit diagnostic ranges via `ctx.range(&ast::Range)`** — the `ValidationContext` carries a `RangeMapper` (`range_mapper`) so squiggle columns are UTF-16-correct; do not call `ast_range_to_lsp` from rules. `ParentContext` tells a rule whether the key it is checking is an invocation or a parameter of the enclosing block (`promote_leader` inside `add_country_leader_role` is the canonical false-positive case).
+- **AST caching:** `Backend` keeps a `document_asts: DashMap<String, (Arc<ast::Script>, Vec<(String, ast::Range)>)>` — parsed ASTs are cached per URI. Each open document also has a `CancellationToken` in `document_cancellation_tokens` so stale AST parses (from rapid editing) are cancelled. Loc files get the parallel `document_locs` cache (open docs only). For unopened workspace files, ASTs are parsed on demand and not cached. `did_change` is debounced to avoid parse storms.
 - **ByteSpan AST nodes:** AST nodes (`ast.rs`) store `start..end` byte offsets instead of owned strings, reducing memory and parsing time. Actual text is resolved against the source on demand.
-- **Test suite:** 479 `#[test]` functions across 22 modules. Run `cargo test` from `server/` (binary crate — `--bin hom-lsp`, not `--lib`). The shared `test_support::TestCtx` builder is the only supported way to construct a `ValidationContext` in tests.
-- **did_change_watched_files:** Dynamic file watcher registration (`**/*.{txt,yml,asset,gfx,gui,csv,lua,mod}`). External file ops (Git branch switch, file explorer rename, etc.) trigger incremental rescans or `remove_path_from_scanner_data()` — no full re-scan needed.
-- **Locale decorators (VS Code):** `locColorDecorator.ts` (client-side) provides editor decorations for localization `§X` color codes and escaped `\n`/`\"`, showing rendered colour and escaped characters directly in the editor.
+- **Test suite:** 715 `#[test]` functions total — 315 in `server/src/tests/` across 38 modules, 400 in inline `#[cfg(test)]` modules across 52 files elsewhere. Run `cargo test --locked --bin hom-lsp` from `server/` (binary crate; `--lib` runs 0 tests silently). The shared `test_support::TestCtx` builder is the only supported way to construct a `ValidationContext` in tests.
+- **did_change_watched_files:** Dynamic file watcher registration (`**/*.{txt,yml,asset,gfx,gui,csv,lua,mod}`). External file ops (Git branch switch, file explorer rename, etc.) trigger incremental rescans or `remove_path_from_scanner_data()` — no full re-scan needed. Workspace scan / disk-based validation passes must skip open documents (`self.documents`) — `validate_document` owns live-buffer diagnostics.
+- **Locale decorators (VS Code):** `locColorDecorator.ts` (client-side) provides editor decorations for localization `§X` color codes and escaped `\n`/`\"`, showing rendered colour and escaped characters directly in the editor. `bomChecker.ts` handles BOM checks for open loc files.
 - **Bracket-matching error recovery:** The parser recovers from missing brackets rather than cascading parse failures through the rest of the file.
-- **Unified scope inference (one path):** Validation, hover, completion, and goto-definition all share `scope::scope::initial_scope_for_uri(uri)` (per-file-type initial scope: abilities→Character, decisions→Country, aces→Ace, ai_*→Country, `common/on_actions`→OnActions, `common/technology_tags`→TechnologyTags, `common/technologies`→Technologies) plus the `ScopeStack::resolve_entry_scope(key, &ScopeCtx)` implementation. `resolve_scope_key` (the old simplified second path) was removed — do NOT reintroduce a parallel scope-resolution path; build a `ScopeCtx` (real `event_targets`/`characters`/`achievements` maps) and call `resolve_entry_scope` so the four features never diverge. Known scopes include `OnActions`, `TechnologyTags`/`Technologies`/`TechnologyCategories`/`TechnologyFolders`, `ModifierBag`, `FocusTree`/`NationalFocus`, `HiddenIdeaCategory`, etc.
+- **Unified scope inference (one path):** Validation, hover, completion, and goto-definition all share `scope::scope::initial_scope_for_uri(uri)` (per-file-type initial scope — e.g. abilities→Character, characters→Country, decisions→Country, aces→Ace, combat_tactics→Combatant, profile_pictures/profile_backgrounds→ModifierBag, units→Global, common/on_actions→OnActions, common/technology_tags→TechnologyTags, common/technologies→Technologies, scripted_effects→ScriptedEffect, scripted_triggers→ScriptedTrigger, scripted_localisation→ScriptedLocalisation, history/units→Country, ai_*→Country, plus the country-evaluated definition families; fallback Global) plus `ScopeStack::resolve_entry_scope(key, &ScopeCtx)`. There is no parallel `resolve_scope_key` path — build a `ScopeCtx` (real `event_targets`/`characters`/`achievements` maps) and call `resolve_entry_scope` so the four features never diverge. Known scopes include `OnActions`, `TechnologyTags`/`Technologies`/`TechnologyCategories`/`TechnologyFolders`, `ModifierBag`, `FocusTree`/`NationalFocus`, `HiddenIdeaCategory`, `ScriptedEffect`/`ScriptedTrigger`/`ScriptedLocalisation`, `Combatant`, etc. The innermost stack frame wins for completion/scope-context (tier ranking must never let an outer State beat an inner Country); scope-changing array loops (`for_each_scope_loop`, `random_scope_in_array`, `any_of_scopes`, `all_of_scopes`) use the scanner-inferred array element scope; `PREV` inside a `limit` is the calling scope.
 - **Double-assignment recovery (`HOM6003`):** `key = value = value` on one line (no braces) is a common slip (`custom_effect_tooltip = tooltip = LOC`), and the engine does NOT recover (Clausewitz throws `Unexpected token: =` / `Non assign trigger is not enclosed in {}`). The parser recovers the AST (last value wins) so the file doesn't cascade into generic `HOM001` parse errors, but it still emits a specific `HOM6003` ERROR via a byte-scan post-pass (`collect_double_assignment_ranges`, nesting-aware, skips strings/comments, never fires on a real block `key = { ... }`). Do not "silently" fix these — surface the ERROR (empirically verified).
 - **Leading-dot numbers (`HOM6004`):** the engine REJECTS `.5` (`Malformed token: .5`, empirically verified via probe mod) — `.5` must be written `0.5`. The parser keeps `.5` as a String (so the file doesn't cascade) and emits a specific `HOM6004` ERROR via a byte-scan post-pass (`collect_leading_dot_number_ranges`; token-start dot + digit, never flags `0.5` or dotted identifiers `foo.bar`). Do NOT make `.5` a Number — Rust accepts it, the engine does not.
 - **BOM validation (`HOM6005`):** `.yml` localization files must carry exactly one UTF-8 BOM (`EF BB BF`). Zero BOM or 2+ BOMs (LLM-generated) is flagged. The check is byte-level, not string-level.
 - **Non-ASCII file names in checksummed dirs (`HOM6006`):** file names under `common/`, `events/`, `history/`, `map/` (the `checksum_manifest.txt` scope) warn when non-ASCII — the MP checksum hashes file names and OSes encode them differently, breaking cross-platform multiplayer. Emitted from URI-only logic in `validate_content` (`non_ascii_checksum_filename_diagnostic` + `workspace_relative_path`), so it covers open documents and workspace-scanned files without any disk read. Only the file NAME is checked, never parent directories.
+- **on_actions hook wrapping (`HOM6007`):** every hook body in `common/on_actions/*.txt` must be a wrapper block — `effect = { ... }` (or `random_events = { ... }`). A bare effect directly under the hook is rejected by the engine (`Unexpected token`), and the engine drops the WHOLE file so every hook in it silently stops firing. `OnActionsRule` accepts only those two child keys and emits an ERROR otherwise; measured against vanilla (443 hook blocks over 145 hook names = 753 `effect` + 13 `random_events`).
 - **Variable validation (`HOM9001`):** `variables.rs` validates variable/flag usage — unresolved variable references (no definition found in scanned `common/scripted_triggers`/`scripted_effects` or `variables` registries) emit HOM9001.
 - **Check duplicate keys** uses `FxHashMap` (`rustc-hash`) for speed over the default SipHash-based `HashMap`.
-- **Decision categories incremental path:** `common/decisions/categories/*.txt` classify as `FileCategory::DecisionCategories` (new variant). Because `decision_categories` stores `LayeredValue<()>` (no per-layer path), `retain_path!` can't attribute a category to its file — the scanner keeps a separate `decision_categories_file_index` (path → declared names) and only drops a category when no other indexed file still declares it. Categories are assumed globally unique.
+- **Decision categories incremental path:** `common/decisions/categories/*.txt` classify as `FileCategory::DecisionCategories`. Because `decision_categories` stores `LayeredValue<()>` (no per-layer path), `retain_path!` can't attribute a category to its file — the scanner keeps a separate `decision_categories_file_index` (path → declared names) and only drops a category when no other indexed file still declares it. Categories are assumed globally unique.
 - **Event dependency graph:** `EventDependencyGraph` (`scanner/event_dep_graph.rs`) keeps forward + reverse edges. `remove_events(&ids)` (used on event-file deletion) scrubs deleted events both as callers (outgoing) and callees (removed from every live callers' forward set and its reverse/dropped) — prevents stale hover "called-by" edges. `TechDepGraph` (`scanner/tech_dep_graph.rs`) does the same for technology prerequisites.
 - **Decision rule scope tracking:** `DecisionsVisitor` (`rules/decisions.rs`) uses an explicit scope **stack** (Root→Category→Decision→SubBlock) with symmetric push/pop, not a single mutable `level` — the old single-state machine leaked sibling nesting and wrongly re-scoped later categories (`HOM5007` false positive on category-level `visible_when_empty`). Category-only keys (`visible_when_empty`, `picture`, `scripted_gui`, `on_map_area`, `day_of_week`) are valid directly inside a category; they're flagged only as a direct child of an individual decision. `allowed`/`visible` are category-field blocks and must not be treated as nested decisions (these are keyword-highlighted too).
-- **Focus search filters:** `FocusSearchFilter` (`data/focus_filters.rs` + `rules/focus_search_filters.rs`) — `common/decisions/search_filters` / focus `search_filter` blocks are validated, completed, and semantically highlighted as keywords.
+- **Focus search filters:** `FocusSearchFilter` (`data/focus_filters.rs` + `rules/focus_search_filters.rs`) — `common/decisions/search_filters` / focus `search_filter` blocks are validated, completed, and semantically highlighted as keywords. `HOM5010` flags unknown filters unless a `GFX_<name>` sprite exists; `HOM5011` flags focus `cost` above the engine maximum.
 - **On-actions scope stack:** `Scope::OnActions` + `Scope::on_action_scope(key)` — `common/on_actions/*.txt` is `on_actions = { on_*.txt { ... } }`; each `on_*` block scopes to its documented runtime scope (Country/State/Character/Unit/Global). The scope stack only pushes an `on_*` scope when the URI is under `common/on_actions/` and the key is a direct child of the `on_actions` wrapper.
 - **Technology scanner:** `common/technology_tags/*.txt` (categories + folders) and `common/technologies/*.txt` (technologies + doctrines) are scanned into `technologies`/`technology_tags` + `tech_dep_graph`. Initial scopes are `TechnologyTags` / `Technologies` (not Global), so trigger/effect completions are correctly filtered at the file top-level.
-- **Reserved country tags (`HOM4005`):** `RED`/`NOT`/`AND`/`TAG` etc. are valid country tags when defined in `common/country_tags/*.txt` — the scanner now indexes them (previously dropped at scan time), `invalid_loc_scope` and `Scope::from_str` recognise them when defined, and `HOM4005` warns at the definition site in `common/country_tags` / `history/countries` instead of silently hiding the tag. Fixes false-positive `[RED.GetFlag]` in `mcc2e.d` style loc.
+- **Equipment scanner:** `common/equipment/*.txt` equipment definitions are scanned into `equipments` (with a file index) and resolved by goto-definition, find-references, rename, hover and completion in `equipment_bonus`, `has_equipment`, `send_equipment`, `add_equipment_to_stockpile`, `create_equipment_variant`. Both equipment schemas are documented in the data tables.
+- **Reserved country tags (`HOM4005`):** `RED`/`NOT`/`AND`/`TAG` etc. are valid country tags when defined in `common/country_tags/*.txt` — the scanner indexes them (previously dropped at scan time), `invalid_loc_scope` and `Scope::from_str` recognise them when defined, and `HOM4005` warns at the definition site in `common/country_tags` / `history/countries` instead of silently hiding the tag. Fixes false-positive `[RED.GetFlag]` in `mcc2e.d` style loc.
 - **Unit type LSP integration:** `common/units/*.txt` sub-unit definitions resolve everywhere — go-to-definition, hover (group, combat width, support flag, categories), completion, workspace symbols, semantic highlighting. OOB template validation (HOM3005/HOM3007) already consumed the scanner; the editor surfaces now match.
-- **V2 scope validation (`rules/v2_scope.rs`):** structured `hoi4_data.json` per-entity `parameters` (additive, not filtering — 34% of vanilla child keys are undocumented) drives `HOM004` scope-mismatch checks. `ModifierBag` scopes skip checks. Must remain additive or the suppression hides real errors.
+- **V2 scope validation (`rules/v2_scope.rs`):** structured `hoi4_data.json` per-entity `parameters` (schema v3, additive, not filtering — 34% of vanilla child keys are undocumented) drives `HOM004` scope-mismatch checks. `definitions` block schemas describe declarative definition blocks (positional contracts: file type, depth, parent) separately from invocable triggers/effects/modifiers (scope contracts). `ModifierBag` scopes skip checks. Must remain additive or the suppression hides real errors.
+- **Incremental derived-cache invalidation:** `entity_token_context`, `token_keywords`, and the lazy completion-entity cache are derived from scanner data. Any `update_scanner_data_*` mutation (`handler.rs` did_change / did_save / watched-file paths) must refresh them; otherwise renamed/new definitions stay uncoloured until a save + watcher rescan (no diagnostic test can see this — the output is a missing token).
+- **Workspace root = `Backend::client_workspace_roots`, not CWD.** The server is spawned with the extension host's CWD (`$HOME` for a normal VS Code launch); never use `.` / `current_dir()` as the workspace root. `workspace_roots` is lowest-priority-first (game path → dependency mods → workspace), so a first-hit file resolver must walk `roots.iter().rev()` — otherwise it returns the vanilla copy of every name a mod also defines. Directory walks must use `fs_util::WalkedDirs` (dev/ino cycle guard) — `path.is_dir()` follows symlinks and a mod linking `map` / a Wine bottle `dosdevices/z:` can loop forever.
 
 ## Architecture Decisions
 
 ### Module organization
 
-Top-level modules (`data/`, `lsp/`, `parser/`, `scanner/`, `scope/`, `rules/`, `validation/`, `utils/`) with `mod.rs` re-exports. Each module has a single concern — `rules/` houses the validation rule trait + visitor + implementations, `scanner/` houses all ~40 scanner modules, etc.
+Top-level modules (`data/`, `lsp/`, `parser/`, `scanner/`, `scope/`, `rules/`, `validation/`, `utils/`) with `mod.rs` re-exports. Each module has a single concern — `rules/` houses the validation rule trait + visitor + implementations, `scanner/` houses all ~41 entity scanners + graphs/orchestration, etc.
 
 ### ScannerData + Config context objects
 
-**Scope:** Scanner data (40+ DashMap/DashSet/ArcSwap fields from ~40 scanners, plus event/tech dep graphs) lives in `ScannerData` struct (`data/scanner_data.rs`). Config fields live in `Config` struct (`config.rs`) + `LogLevel` (`log_level.rs`). `Backend` holds both plus `compute_pool` (Rayon), `workspace_roots` (ArcSwap), `token_keywords`/`entity_token_context` (ArcSwap).
+**Scope:** Scanner data (110 fields: DashMap/DashSet/ArcSwap registries + per-path reverse indexes + event/tech dep graphs) lives in `ScannerData` struct (`data/scanner_data.rs`). Config fields live in `Config` struct (`config.rs`) + `LogLevel` (`log_level.rs`). `Backend` holds both plus `compute_pool` (Rayon), `workspace_roots` / `client_workspace_roots` (ArcSwap), `token_keywords`/`entity_token_context` (ArcSwap), completion cache, and `workspace_problem_uris` bookkeeping.
 
 **Mutation:** `ScannerData` exposes `set_*` methods per field. `Config` uses a `config_field!` macro for consistent `ArcSwap` accessors + `set_` methods. Underlying fields are not `pub` — callers go through the methods. Config also has `AtomicBool` fields (`workspace_scan_enabled`, `styling_enabled`, `cosmetic_loc_indent`, `scope_validation_enabled`), `AtomicU8` (`log_level`), and regex-vec fields (`ignored_loc_regex`, `ignored_files_regex`).
 
@@ -215,7 +238,7 @@ Top-level modules (`data/`, `lsp/`, `parser/`, `scanner/`, `scope/`, `rules/`, `
 
 ### EntityLookup adapter
 
-**Scope:** `EntityLookup` (`data/entity_lookup.rs`) wraps `&ScannerData` with query methods: `new`, `find_definition`, `entity_at`, `entity_names`, `find_symbols`. Handlers (`goto_definition`, `prepare_rename`, `find_symbol_at_position`, `semantic_tokens_full`) no longer iterate scanner data directly. `EntityKind` is a closed enum mapping all scanner entity types — adding a new scanner means one file change.
+**Scope:** `EntityLookup` (`data/entity_lookup.rs`) wraps `&ScannerData` with query methods: `new`, `find_definition`, `entity_at`, `entity_names`, `find_symbols`. Handlers (`goto_definition`, `prepare_rename`, `find_symbol_at_position`, `semantic_tokens_full`) no longer iterate scanner data directly. `EntityKind` is a closed enum mapping all scanner entity types (56 variants incl. Equipment, Technology, TechnologyTag, UnitType, OobDivisionTemplate, OobFleet) — adding a new scanner means one file change.
 
 **Not on the interface:** `hover_handler` composes with `find_definition` but keeps display logic local. `workspace_symbols` has its own display logic.
 
@@ -223,11 +246,11 @@ Top-level modules (`data/`, `lsp/`, `parser/`, `scanner/`, `scope/`, `rules/`, `
 
 ### VFS Layering with LayeredValue
 
-`LayeredValue<T>` (`data/layered_value.rs`) replaces plain `DashMap<K, V>` for overlay-able registries. It preserves ALL layers — vanilla first, then mod, then submods — in a priority-ordered `SmallVec<[T; 1]>`. Derefs to the highest-priority layer automatically, so existing code like `building.max_level` works transparently. When a mod file is deleted, `remove_path!` only removes that file's layer, keeping lower-priority vanilla entries intact. Maps with zero layers are dead and removed by callers checking `is_empty()`. Using `SmallVec` instead of `Vec` avoids heap allocation for the common single-layer case. `FileOverlay` (`scanner/file_overlay.rs`) implements file-level override semantics on top of this.
+`LayeredValue<T>` (`data/layered_value.rs`) replaces plain `DashMap<K, V>` for overlay-able registries. It preserves ALL layers — vanilla first, then mod, then submods — in a priority-ordered `SmallVec<[T; 1]>`. Derefs to the highest-priority layer automatically, so existing code like `building.max_level` works transparently. When a mod file is deleted, `remove_path!` only removes that file's layer, keeping lower-priority vanilla entries intact. Maps with zero layers are dead and removed by callers checking `is_empty()`. Using `SmallVec` instead of `Vec` avoids heap allocation for the common single-layer case. `FileOverlay` (`scanner/file_overlay.rs`) implements file-level override semantics on top of this. Incremental update paths must insert through `LayeredValue`'s layer-insert index (not `push`, which promotes a rescan above the workspace).
 
 ### Centralized AST Visitor
 
-`rules/visitor.rs` introduces an `AstVisitor` trait with `enter_assignment`, `exit_assignment`, and `after_walk` hooks. `walk_script()` performs a single AST traversal, calling visitor hooks + `ValidationRule::check_assignment` for every assignment. This replaces the old per-rule recursive `check_block` pattern — with 25+ rules that meant 25+ AST walks, now it's exactly 1. The walker is allocation-light: it resolves scope per assignment via `ScopeCtx` (Option maps — no empty `DashMap` per node) and inspects idea-promotion via the scope-stack slice rather than a per-key `Vec`. A bounded `compute_pool` (Rayon) runs validation off the tokio thread so the editor stays responsive during workspace scans.
+`rules/visitor.rs` introduces an `AstVisitor` trait with `enter_assignment`, `exit_assignment`, and `after_walk` hooks. `walk_script()` performs a single AST traversal, calling visitor hooks + `ValidationRule::check_assignment` for every assignment. This replaces the old per-rule recursive `check_block` pattern. The walker is allocation-light: it resolves scope per assignment via `ScopeCtx` (Option maps — no empty `DashMap` per node) and inspects idea-promotion via the scope-stack slice rather than a per-key `Vec`. A bounded `compute_pool` (Rayon) runs validation off the tokio thread so the editor stays responsive during workspace scans.
 
 ### String interning pattern
 
@@ -247,13 +270,13 @@ Validation is split into individual `ValidationRule` implementations in `rules/`
 
 `utils/lsp_convert.rs::RangeMapper` is the single correct converter. It is built **once per document** (`RangeMapper::new(text)`, O(n)) and answers conversions in O(1) by pairing a `LineIndex` (global byte→UTF-16) with the byte offset of each line start: a line's byte column maps to a UTF-16 column as the difference of two global positions.
 
-- `ValidationContext` carries a `range_mapper` and exposes `ctx.range(&ast::Range) -> lsp_types::Range`. **All rule diagnostics must go through `ctx.range()`.**
-- LSP handlers (rename, call_hierarchy, hover, code_action, document/workspace symbols, backend) build a `RangeMapper` per document/method from the source they already have.
+- `ValidationContext` carries a `range_mapper` and exposes `ctx.range(&ast::Range) -> lsp_types::Range`. **All rule diagnostics must go through `ctx.range()`.** `ValidationContext` also carries `loc`, scanner maps, `variables`/`arrays`/`event_targets`, `range_mapper`, etc. (40 fields).
+- LSP handlers (rename, call_hierarchy, hover, code_action, document/workspace symbols, inlay hints, backend) build a `RangeMapper` per document/method from the source they already have.
 - The legacy byte-based `ast_range_to_lsp` / `ast_related_info_to_lsp` remain only as plumbing for the always-empty `related_information` path — do not use them for new code.
 
 ### ScopeCtx optional maps (no empty-DashMap allocation)
 
-`ScopeCtx`'s three scanner maps (`event_targets`, `characters`, `achievements`) are `Option<&DashMap<…>>`. Callers that lack a map pass `None` (the lookup is skipped) instead of allocating an empty `DashMap` to satisfy a non-Optional field. The central validation walker (`rules/visitor.rs`) passes its real maps and `None` for achievements; `ScopeStack::resolve_scope_key` builds a `None`-only ctx. This eliminated `DashMap::new()` per assignment in the walk loop.
+`ScopeCtx`'s three scanner maps (`event_targets`, `characters`, `achievements`) are `Option<&DashMap<…>>`. Callers that lack a map pass `None` (the lookup is skipped) instead of allocating an empty `DashMap` to satisfy a non-Optional field. The central validation walker (`rules/visitor.rs`) passes its real maps and `None` for achievements; callers without a map pass `None` explicitly rather than allocating a scratch `DashMap`. This eliminated `DashMap::new()` per assignment in the walk loop.
 
 ### AST cancellation + debounce
 
