@@ -17,6 +17,10 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **An `on_actions` hook whose effect is not wrapped in `effect = { … }` is now reported as HOM6007.** The engine logs `Unexpected token` for the bare effect and drops the whole file, so no hook in it fires, and the editor used to stay silent.
 
+### 🔧 Changed
+
+- **HOM002a on an idea picture now names the prefix rule.** The message says the value is loaded as `GFX_idea_<value>` and that the raw name is never tried, so `picture = GFX_something` reads as the miss it is.
+
 ### 🩹 Fixed
 
 - **A victory point that names a province outside its state is now reported for every entry, not only the last one.** It is a warning rather than a hint, and it names the state that owns the province.
