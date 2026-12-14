@@ -21,6 +21,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **A localization value ending in a backslash no longer swallows the next entry.** The closing quote was treated as escaped, so the value took in its quote, the newline and the following key.
 
+- **Completion and scope checks inside iterator blocks now use the block's own scope.** Inside `any_other_country` in a state context, completions offered state triggers instead of country ones. No more HOM004 on `unit_leader_event` fired from a character block, `character_list_tooltip` limits, `any_operative_leader` bodies, collection-element iterators, or `any_country_with_core`.
+
 ## [v0.34.1] - 2026-12-13
 
 ### 🩹 Fixed

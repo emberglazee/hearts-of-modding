@@ -42,8 +42,8 @@ fn scopes_at(content: &str, uri: &str, line: u32, ch: u32) -> Vec<Scope> {
 #[test]
 fn hover_scripted_effect_transparent_filter() {
     let uri = "/mod/common/scripted_effects/test.txt";
-    // any_other_country is a value_trigger (no pushes_scope) so its body stays ScriptedEffect.
-    // Use any_country (Global -> Country) to test real scope push.
+    // any_other_country iterates countries (Global usage, Country body), so
+    // inside it the stack is ScriptedEffect > Country, same as any_country.
     let content = "some_scripted_effect = {\n    if = {\n        limit = {\n            any_other_country = {\n                add_political_power = 100\n            }\n        }\n    }\n}\n";
     // hover over any_other_country key (line 3, char ~12) — transparent if/limit filtered
     let scopes = scopes_at(content, uri, 3, 12);
@@ -54,12 +54,12 @@ fn hover_scripted_effect_transparent_filter() {
         scopes
     );
 
-    // inside any_other_country block stays ScriptedEffect (no push)
+    // inside any_other_country the iterated country pushes Country
     let scopes2 = scopes_at(content, uri, 4, 16);
     assert_eq!(
         scopes2,
-        vec![Scope::ScriptedEffect],
-        "inside any_other_country (non-pushing) stays ScriptedEffect {:?}",
+        vec![Scope::ScriptedEffect, Scope::Country],
+        "inside any_other_country should be ScriptedEffect > Country {:?}",
         scopes2
     );
 
@@ -95,8 +95,8 @@ fn hover_decision_transparent_filter() {
     let scopes2 = scopes_at(content, uri, 4, 16);
     assert_eq!(
         scopes2,
-        vec![Scope::Country],
-        "inside non-pushing stays Country {:?}",
+        vec![Scope::Country, Scope::Country],
+        "inside any_other_country re-enters Country for the iterated country {:?}",
         scopes2
     );
 

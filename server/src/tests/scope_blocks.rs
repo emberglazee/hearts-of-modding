@@ -278,6 +278,60 @@ fn character_token_block_switches_to_character_scope() {
     );
 }
 
+/// An event INVOCATION inside a character-token block runs in Character scope.
+/// `unit_leader_event = { id = ... }` is also an event-definition key; the
+/// events-file definition arm must apply only at file root. Applying it to the
+/// invocation pushed Country over the block's Character scope, so the call
+/// itself was flagged ("not valid in Country scope. Expected: Character").
+#[test]
+fn event_invocation_inside_character_block_is_character_scope() {
+    let ctx = TestCtx::new().with_scope_validation(true).with_file(
+        "/mod/common/characters/other.txt",
+        "characters = { OTHER_person = { name = OTHER_person } }",
+    );
+    let uri = "/mod/events/test_event.txt";
+    let diags = ctx.walk(
+        r#"country_event = {
+            id = test.1
+            immediate = {
+                OTHER_person = { unit_leader_event = { id = test.2 } }
+            }
+        }"#,
+        uri,
+        initial_scope_for_uri(uri),
+        vec![Box::new(V2ScopeRule)],
+        vec![],
+    );
+    let bad = mismatched(&diags);
+    assert!(
+        bad.is_empty(),
+        "an event invocation inside a character block must stay Character scoped, got {bad:#?}"
+    );
+}
+
+/// `character_list_tooltip` is display-only, and its body is evaluated per
+/// listed character: vanilla gates it with `has_character_flag`.
+#[test]
+fn character_list_tooltip_limit_runs_on_the_character() {
+    let uri = "/mod/events/test_event.txt";
+    let diags = walk(
+        uri,
+        r#"country_event = {
+            id = test.3
+            option = {
+                character_list_tooltip = {
+                    limit = { has_character_flag = purge_me }
+                }
+            }
+        }"#,
+    );
+    let bad = mismatched(&diags);
+    assert!(
+        bad.is_empty(),
+        "character_list_tooltip limits must run on the character, got {bad:#?}"
+    );
+}
+
 /// A country-leader trait id may be the same string as a character id — the
 /// engine keeps the two namespaces apart. Resolving the trait key through the
 /// character index pushed Character onto the trait body, so every country

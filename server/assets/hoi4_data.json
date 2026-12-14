@@ -958,10 +958,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Country",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -1111,10 +1111,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Country",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -11820,8 +11820,8 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
-			"stack_behaviour": "passthrough",
+			"pushes_scope": "Polymorphic",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": ""
 		},
@@ -11954,8 +11954,8 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
-			"stack_behaviour": "passthrough",
+			"pushes_scope": "Polymorphic",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": ""
 		},
@@ -12074,7 +12074,7 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": "Country",
+			"pushes_scope": "Character",
 			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": ""
@@ -17145,7 +17145,7 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Character",
 			"parameters": {
 				"limit": {
 					"type": "block",
@@ -17165,7 +17165,7 @@
 			"examples": [
 				"character_list_tooltip = {\n\tlimit = {\n has_character_flag = SOV_targeted_for_purge_flag\n }\n random_select_amount = 4\n}"
 			],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_effect",
 			"version_added": "1.11",
 			"notes": ""
@@ -19789,7 +19789,7 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": "Unknown",
+			"pushes_scope": "Polymorphic",
 			"parameters": {},
 			"examples": [],
 			"stack_behaviour": "push",

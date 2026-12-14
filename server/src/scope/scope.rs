@@ -160,64 +160,21 @@ impl Scope {
         }
     }
 
-    /// Specificity rank for completion filtering. Higher means more specific,
-    /// so when the scope stack holds several non-transparent scopes we pick
-    /// the narrowest one and water down completions to the user context.
-    /// Tiers: 5 narrow runtime scopes, 4 entity-defining scopes,
-    /// 3 State, 2 Country, 1 Global and file-level markers,
-    /// 0 Unknown and ModifierBag (no useful filtering semantics).
-    pub fn scope_tier_rank(&self) -> u8 {
-        match self {
-            Scope::Unit
-            | Scope::Character
-            | Scope::Ace
-            | Scope::StrategicRegion
-            | Scope::Combatant => 5,
-            Scope::Idea
-            | Scope::MusicTrack
-            | Scope::MusicStation
-            | Scope::Achievement
-            | Scope::HiddenIdeaCategory
-            | Scope::Ribbon => 4,
-            Scope::State => 3,
-            Scope::Country => 2,
-            Scope::Global
-            | Scope::Technologies
-            | Scope::TechnologyTags
-            | Scope::TechnologyCategories
-            | Scope::TechnologyFolders
-            | Scope::OnActions
-            | Scope::ScriptedEffect
-            | Scope::ScriptedTrigger
-            | Scope::ScriptedLocalisation
-            | Scope::FocusTree
-            | Scope::NationalFocus => 1,
-            Scope::Unknown
-            | Scope::ModifierBag
-            | Scope::CharacterCondition
-            | Scope::Polymorphic => 0,
-        }
-    }
-
-    /// Pick the most specific scope from the stack for completion filtering.
-    /// Transparent scopes (ModifierBag, Unknown) are skipped; an empty or
-    /// fully transparent stack falls back to Global.
+    /// Pick the innermost runtime scope from the stack for completion filtering.
+    ///
+    /// The stack is ordered outermost → innermost, so the LAST concrete scope
+    /// is where the cursor actually runs. Ranking by tier instead let an outer
+    /// State beat a Country pushed on top of it (an `any_other_country`
+    /// iterator inside a state block), which filtered trigger/effect
+    /// completions the wrong way. Transparent/bag entries are skipped; an
+    /// empty or fully transparent stack falls back to Global.
     pub fn pick_inferred_scope(scopes: &[Scope]) -> Scope {
-        let mut best_scope = Scope::Global;
-        let mut best_rank = 0u8;
-        let mut found = false;
-        for scope in scopes.iter().copied() {
-            if scope == Scope::ModifierBag || scope == Scope::Unknown {
-                continue;
-            }
-            let rank = scope.scope_tier_rank();
-            if !found || rank > best_rank {
-                found = true;
-                best_rank = rank;
-                best_scope = scope;
-            }
-        }
-        best_scope
+        scopes
+            .iter()
+            .rev()
+            .copied()
+            .find(|scope| !matches!(scope, Scope::ModifierBag | Scope::Unknown))
+            .unwrap_or(Scope::Global)
     }
 
     /// The runtime scope a definition-body scope evaluates against.
@@ -1082,9 +1039,15 @@ impl ScopeStack {
         // the whole body (`trigger`, `immediate`, `option`) validated at Global
         // and every country trigger inside it was a false positive.
         //
-        // Gated on `/events/` because `country_event = { id = ... }` is ALSO a
-        // fire-an-event effect used all over script.
-        if ctx.uri.contains("/events/") {
+        // Gated on `/events/` AND file-root depth: the same keys are ALSO
+        // invocation effects inside event bodies (`option = { country_event =
+        // { id = ... } }`, `character_block = { unit_leader_event = ... }`).
+        // Pushing the definition scope for an invocation overwrote its parent
+        // scope, so a `unit_leader_event = { id = ... }` inside a character
+        // token block was checked at Country while the block's Character
+        // scope sat directly underneath it on the stack. A definition sits at
+        // depth 1 (the file marker); invocations are always nested deeper.
+        if ctx.uri.contains("/events/") && self.len() == 1 {
             match lk.as_str() {
                 "country_event" | "news_event" => return (Scope::Country, false),
                 "state_event" => return (Scope::State, false),
@@ -1528,16 +1491,22 @@ mod tests {
     use super::Scope;
 
     #[test]
-    fn test_pick_inferred_scope_prefers_narrowest() {
-        // Character outranks Country and State.
+    fn test_pick_inferred_scope_uses_innermost() {
+        // The stack is ordered outermost -> innermost; the last concrete scope
+        // is the one the cursor runs in.
         assert_eq!(
             Scope::pick_inferred_scope(&[Scope::Country, Scope::State, Scope::Character]),
             Scope::Character
         );
-        // State outranks Country.
         assert_eq!(
             Scope::pick_inferred_scope(&[Scope::Country, Scope::State]),
             Scope::State
+        );
+        // An outer scope must not win by tier rank when a less-narrow scope is
+        // pushed on top of it (any_other_country inside a state block).
+        assert_eq!(
+            Scope::pick_inferred_scope(&[Scope::State, Scope::Country]),
+            Scope::Country
         );
         // Transparent scopes are skipped.
         assert_eq!(
