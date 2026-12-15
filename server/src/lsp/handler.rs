@@ -16,6 +16,7 @@ use crate::lsp::folding_range_handler;
 use crate::lsp::rename;
 use crate::lsp::selection_range_handler;
 use crate::lsp::semantic_tokens;
+use crate::lsp::signature_help_handler;
 use crate::lsp::workspace_symbols;
 use crate::parser::ast;
 use crate::parser::csv_parser;
@@ -222,6 +223,11 @@ impl LanguageServer for Backend {
                 document_highlight_provider: Some(OneOf::Left(true)),
                 document_link_provider: Some(DocumentLinkOptions {
                     resolve_provider: Some(false),
+                    work_done_progress_options: WorkDoneProgressOptions::default(),
+                }),
+                signature_help_provider: Some(SignatureHelpOptions {
+                    trigger_characters: Some(vec!["{".to_string()]),
+                    retrigger_characters: Some(vec!["=".to_string()]),
                     work_done_progress_options: WorkDoneProgressOptions::default(),
                 }),
                 workspace_symbol_provider: Some(OneOf::Left(true)),
@@ -1675,6 +1681,26 @@ impl LanguageServer for Backend {
             }
             None => Ok(None),
         }
+    }
+
+    /// Signature help for documented script blocks: inside a block whose key
+    /// names a documented effect, trigger or definition, list its documented
+    /// parameters and highlight the one on the cursor line.
+    async fn signature_help(&self, params: SignatureHelpParams) -> Result<Option<SignatureHelp>> {
+        let _guard = self.processing_guard();
+        let position_params = params.text_document_position_params;
+        let uri = position_params.text_document.uri.to_string();
+        let position = position_params.position;
+        if uri.ends_with(".yml") || self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri)) {
+            return Ok(None);
+        }
+        let Some((script, _)) = self.get_or_parse_ast(&uri).await else {
+            return Ok(None);
+        };
+        let file_cats = self.file_category_names(&uri);
+        Ok(signature_help_handler::signature_help(
+            &script, position, &file_cats,
+        ))
     }
 
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {

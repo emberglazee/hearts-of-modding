@@ -17,6 +17,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Document links for localization keys, sprites and textures.** Values of localization-bearing keys such as `title`, `desc`, `name`, `tooltip` and `*_tooltip` jump to the loc file defining the key, `$KEY$` placeholders in localization values jump to their definition, sprite references jump to their `.gfx` definition and `texturefile` paths jump to the image file.
 
+- **Parameter hints while editing documented blocks.** Inside a block such as `set_variable` or `add_to_variable` the editor lists the block's documented parameters and highlights the one being edited, with each parameter's type, flags and description; event, focus and decision definitions show their fields the same way. Blocks with very large parameter lists leave room to the completion list instead.
+
 ### 🩹 Fixed
 
 - **A state category, resource or building name that differs from its definition only in letter case now shows a HINT (HOM5020) instead of an unknown-name warning.** The game accepts any casing, and the hint names the definition's spelling with a quick fix to adopt it.

@@ -663,6 +663,111 @@ pub fn block_parameters_in_file(
     block_parameters(block_key)
 }
 
+/// Documented parameter table resolved for the block enclosing a cursor,
+/// together with the key/description that produced it.
+///
+/// Shared by completion and signature help so the chain walk (innermost first,
+/// a transparent block without params stops the walk, a dual-shape key
+/// resolves definition-first only at the top level) and the
+/// instance/trait/equipment special cases cannot drift.
+pub struct BlockParameterResolution<'a> {
+    /// Key used in a signature label (`add_to_variable`), or the schema name
+    /// for instance-scoped/trait/equipment bodies whose instance key is
+    /// arbitrary.
+    pub anchor: &'a str,
+    pub parameters: &'static HashMap<String, ParameterDef>,
+    pub description: &'static str,
+    /// Equipment bodies are closed namespaces to completion.
+    pub closed_namespace: bool,
+}
+
+fn parameter_owner_description(
+    anchor: &str,
+    parameters: &'static HashMap<String, ParameterDef>,
+) -> &'static str {
+    if let Some(definition) = lookup_definition(anchor) {
+        if std::ptr::eq(&definition.parameters, parameters) {
+            return &definition.description;
+        }
+    }
+    if let Some(entity) = lookup_entity(anchor) {
+        if std::ptr::eq(&entity.parameters, parameters) {
+            return &entity.description;
+        }
+    }
+    ""
+}
+
+/// Walk the enclosing block chain (innermost first) and return the documented
+/// parameter table that applies, with the anchor key/description for display.
+///
+/// The chain stops at a transparent block without parameters so an outer
+/// entity's table cannot leak into e.g. an `option` or `limit` body. When no
+/// chain key resolves, the same special cases completion offers apply:
+/// instance-scoped bodies, trait definitions, equipment definitions and
+/// equipment-bonus groups.
+pub fn resolve_block_parameters<'a>(
+    chain: &'a [String],
+    file_cats: &[&str],
+) -> Option<BlockParameterResolution<'a>> {
+    let mut resolved: Option<BlockParameterResolution<'a>> = None;
+    for (i, key) in chain.iter().enumerate() {
+        if let Some(parameters) = block_parameters_in_file(key, file_cats, i + 1 == chain.len()) {
+            if !parameters.is_empty() {
+                resolved = Some(BlockParameterResolution {
+                    anchor: key.as_str(),
+                    parameters,
+                    description: parameter_owner_description(key, parameters),
+                    closed_namespace: false,
+                });
+                break;
+            }
+        }
+        if is_transparent_block(key) {
+            break;
+        }
+    }
+
+    if resolved.is_none() && is_instance_scoped_body(chain, file_cats) {
+        if let Some(name) = instance_scoped_schema_name(file_cats) {
+            resolved = definition_parameters(name).map(|parameters| BlockParameterResolution {
+                anchor: name,
+                parameters,
+                description: parameter_owner_description(name, parameters),
+                closed_namespace: false,
+            });
+        }
+    }
+    if resolved.is_none() && is_trait_definition_body(chain, file_cats) {
+        resolved =
+            definition_parameters("leader_trait").map(|parameters| BlockParameterResolution {
+                anchor: "leader_trait",
+                parameters,
+                description: parameter_owner_description("leader_trait", parameters),
+                closed_namespace: false,
+            });
+    }
+    if is_equipment_body(chain, file_cats) {
+        resolved = definition_parameters("equipment").map(|parameters| BlockParameterResolution {
+            anchor: "equipment",
+            parameters,
+            description: parameter_owner_description("equipment", parameters),
+            closed_namespace: true,
+        });
+    }
+    if is_equipment_bonus_group(chain, file_cats) {
+        resolved = definition_parameters("equipment_bonus_group").map(|parameters| {
+            BlockParameterResolution {
+                anchor: "equipment_bonus_group",
+                parameters,
+                description: parameter_owner_description("equipment_bonus_group", parameters),
+                closed_namespace: true,
+            }
+        });
+    }
+    resolved
+}
+
 /// Resolve the instance-scoped schema for a document from its file categories.
 ///
 /// A schema opts in with `instance_scoped: true`; its `file_types` name the

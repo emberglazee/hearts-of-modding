@@ -11,5 +11,6 @@ pub mod inlay_hint_handler;
 pub mod rename;
 pub mod selection_range_handler;
 pub mod semantic_tokens;
+pub mod signature_help_handler;
 pub mod text_scan;
 pub mod workspace_symbols;

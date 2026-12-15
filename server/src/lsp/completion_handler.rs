@@ -657,58 +657,19 @@ impl Backend {
             if let Some(items) = self.equipment_completion_items(&chain) {
                 return Ok(Some(CompletionResponse::Array(items)));
             }
-            let mut inherited_params: Option<
-                &'static std::collections::HashMap<String, crate::data::hoi4_data::ParameterDef>,
-            > = None;
-            // Chain is innermost first: take params from the first key that
-            // documents any; a transparent block WITHOUT params stops the
-            // walk before an outer entity's table leaks into this body. A key
-            // counts as a definition declaration only at the top level
-            // (outermost chain position): deeper occurrences of a dual-shape
-            // key are invocations and resolve entity-first.
-            for (i, key) in chain.iter().enumerate() {
-                if let Some(params) = crate::data::hoi4_data::block_parameters_in_file(
-                    key,
-                    &cat_names,
-                    i + 1 == chain.len(),
-                ) {
-                    if !params.is_empty() {
-                        inherited_params = Some(params);
-                        break;
-                    }
-                }
-                if crate::data::hoi4_data::is_transparent_block(key) {
-                    break;
-                }
-            }
-            // Instance-scoped bodies (decision instances, idea entries,
-            // character entries) are arbitrarily named, so no chain key routes
-            // to their schema: when the walk found nothing and the cursor sits
-            // directly in an instance body, use the document's schema.
-            if inherited_params.is_none()
-                && crate::data::hoi4_data::is_instance_scoped_body(&chain, &cat_names)
+            // Shared with signature help: the chain walk, transparent stop,
+            // dual-shape definition resolution and the instance/trait/
+            // equipment special cases live in one place so the two consumers
+            // cannot disagree about which block's parameter table applies.
+            let resolved_params =
+                crate::data::hoi4_data::resolve_block_parameters(&chain, &cat_names);
+            if resolved_params
+                .as_ref()
+                .is_some_and(|resolved| resolved.closed_namespace)
             {
-                inherited_params = crate::data::hoi4_data::instance_scoped_schema_name(&cat_names)
-                    .and_then(crate::data::hoi4_data::definition_parameters);
+                closed_namespace = true;
             }
-            // Trait definitions are the same shape: an arbitrary trait id inside
-            // `leader_traits`, so the container identifies the schema.
-            if inherited_params.is_none()
-                && crate::data::hoi4_data::is_trait_definition_body(&chain, &cat_names)
-            {
-                inherited_params = crate::data::hoi4_data::definition_parameters("leader_trait");
-            }
-            // Equipment definitions and equipment-bonus bodies are named after
-            // the equipment or its group, so their containers identify them.
-            if crate::data::hoi4_data::is_equipment_body(&chain, &cat_names) {
-                inherited_params = crate::data::hoi4_data::definition_parameters("equipment");
-                closed_namespace = inherited_params.is_some();
-            }
-            if crate::data::hoi4_data::is_equipment_bonus_group(&chain, &cat_names) {
-                inherited_params =
-                    crate::data::hoi4_data::definition_parameters("equipment_bonus_group");
-                closed_namespace = inherited_params.is_some();
-            }
+            let inherited_params = resolved_params.map(|resolved| resolved.parameters);
             if let Some(params) = inherited_params {
                 has_param_table = true;
                 let mut names: Vec<&String> = params.keys().collect();
