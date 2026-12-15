@@ -13,202 +13,12 @@
 //! cursor line on `;` for cells.
 
 use crate::lsp::folding_range_handler::loc_language_header;
+use crate::lsp::text_scan::{
+    LineOffsets, Span, loc_entry_on_line, scan_lexical, strip_bom, token_at, trimmed_span,
+};
 use crate::parser::ast;
-use crate::parser::parser::is_identifier_char;
 use crate::utils::lsp_convert::{RangeMapper, to_byte_position};
 use tower_lsp_server::ls_types::{Position, SelectionRange};
-
-/// Byte span into the document text; `end` is exclusive.
-type Span = (usize, usize);
-
-// ── Line offsets ──────────────────────────────────────────────────────────
-
-struct LineOffsets {
-    starts: Vec<usize>,
-    text_len: usize,
-}
-
-impl LineOffsets {
-    fn new(text: &str) -> Self {
-        let mut starts = vec![0usize];
-        for (i, b) in text.bytes().enumerate() {
-            if b == b'\n' {
-                starts.push(i + 1);
-            }
-        }
-        Self {
-            starts,
-            text_len: text.len(),
-        }
-    }
-
-    fn line_count(&self) -> usize {
-        self.starts.len()
-    }
-
-    fn line_of(&self, offset: usize) -> usize {
-        let offset = offset.min(self.text_len);
-        match self.starts.binary_search(&offset) {
-            Ok(i) => i,
-            Err(i) => i.saturating_sub(1),
-        }
-    }
-
-    fn col_of(&self, offset: usize) -> usize {
-        offset.min(self.text_len) - self.starts[self.line_of(offset)]
-    }
-
-    fn line_start(&self, line: usize) -> usize {
-        self.starts.get(line).copied().unwrap_or(self.text_len)
-    }
-
-    /// End of `line` without its `\n` / `\r\n` terminator.
-    fn line_end(&self, text: &str, line: usize) -> usize {
-        let end = if line + 1 < self.starts.len() {
-            self.starts[line + 1] - 1
-        } else {
-            self.text_len
-        };
-        if end > self.line_start(line) && text.as_bytes()[end - 1] == b'\r' {
-            end - 1
-        } else {
-            end
-        }
-    }
-
-    fn offset(&self, line: u32, byte_col: u32) -> usize {
-        (self.line_start(line as usize) + byte_col as usize).min(self.text_len)
-    }
-
-    fn to_ast_range(&self, span: Span) -> crate::parser::ast::Range {
-        crate::parser::ast::Range {
-            start_line: self.line_of(span.0) as u32,
-            start_col: self.col_of(span.0) as u32,
-            end_line: self.line_of(span.1) as u32,
-            end_col: self.col_of(span.1) as u32,
-        }
-    }
-
-    fn ast_to_span(&self, range: &crate::parser::ast::Range) -> Span {
-        let start = self.offset(range.start_line, range.start_col);
-        let end = self.offset(range.end_line, range.end_col);
-        if start <= end {
-            (start, end)
-        } else {
-            (end, start)
-        }
-    }
-}
-
-// ── Shared span helpers ───────────────────────────────────────────────────
-
-/// Strip a leading BOM for scanning; returns the clean slice and the byte
-/// length removed, so spans found on the slice can be shifted back to editor
-/// coordinates (a BOM in the buffer is one UTF-16 unit at line 0).
-fn strip_bom(text: &str) -> (&str, usize) {
-    match text.strip_prefix('\u{feff}') {
-        Some(rest) => (rest, text.len() - rest.len()),
-        None => (text, 0),
-    }
-}
-
-fn trimmed_span(text: &str, span: Span) -> Option<Span> {
-    let slice = text.get(span.0..span.1)?;
-    let lead = slice.len() - slice.trim_start().len();
-    let trail = slice.len() - slice.trim_end().len();
-    if lead + trail >= slice.len() {
-        return None;
-    }
-    Some((span.0 + lead, span.1 - trail))
-}
-
-/// The HOI4 identifier run touching `cursor` (its end boundary counts as
-/// inside, so a cursor after a word still selects the word).
-fn token_at(text: &str, cursor: usize) -> Option<Span> {
-    let cursor = cursor.min(text.len());
-    if !text.is_char_boundary(cursor) {
-        return None;
-    }
-    let mut start = cursor;
-    while start > 0 {
-        let Some((i, c)) = text[..start].char_indices().next_back() else {
-            break;
-        };
-        if !is_identifier_char(c) {
-            break;
-        }
-        start = i;
-    }
-    let mut end = cursor;
-    while let Some(c) = text[end..].chars().next() {
-        if !is_identifier_char(c) {
-            break;
-        }
-        end += c.len_utf8();
-    }
-    (start < end).then_some((start, end))
-}
-
-struct LexicalScan {
-    comments: Vec<Span>,
-    quoted: Vec<Span>,
-    brace_inner: Vec<Span>,
-}
-
-/// One byte pass over the text: `#` comments (to end of line), `"` strings
-/// (backslash escapes; multi-byte UTF-8 bodies are skipped bytewise safely
-/// because ASCII delimiters never occur in continuation bytes), and brace
-/// pairs with their interior span.
-fn scan_lexical(text: &str) -> LexicalScan {
-    let mut scan = LexicalScan {
-        comments: Vec::new(),
-        quoted: Vec::new(),
-        brace_inner: Vec::new(),
-    };
-    let bytes = text.as_bytes();
-    let mut braces: Vec<usize> = Vec::new();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'#' => {
-                let start = i;
-                while i < bytes.len() && bytes[i] != b'\n' && bytes[i] != b'\r' {
-                    i += 1;
-                }
-                scan.comments.push((start, i));
-            }
-            b'"' => {
-                let start = i;
-                i += 1;
-                while i < bytes.len() {
-                    match bytes[i] {
-                        b'\\' => i += 2,
-                        b'"' => {
-                            i += 1;
-                            break;
-                        }
-                        _ => i += 1,
-                    }
-                }
-                scan.quoted.push((start, i.min(bytes.len())));
-            }
-            b'{' => {
-                braces.push(i);
-                i += 1;
-            }
-            b'}' => {
-                if let Some(open) = braces.pop() {
-                    if i > open + 1 {
-                        scan.brace_inner.push((open + 1, i));
-                    }
-                }
-                i += 1;
-            }
-            _ => i += 1,
-        }
-    }
-    scan
-}
 
 /// Build the innermost-first selection chain from a candidate pool.
 ///
@@ -501,65 +311,18 @@ pub(crate) fn loc_selection_ranges(text: &str, positions: &[Position]) -> Vec<Se
         .collect()
 }
 
-fn is_loc_key_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-'
-}
-
 /// Spans of a localization entry on one line: key, quoted value, value
 /// interior and the whole entry from key to closing quote. Empty when the
 /// line is not a `KEY:ver "value"` entry (comments, headers, blanks).
 fn loc_entry_spans(line: &str, base: usize) -> Vec<Span> {
-    let mut spans = Vec::new();
-    let bytes = line.as_bytes();
-    let lead = line.len() - line.trim_start().len();
-    let mut p = lead;
-    let key_start = p;
-    while p < line.len() {
-        let Some(c) = line[p..].chars().next() else {
-            break;
-        };
-        if !is_loc_key_char(c) {
-            break;
-        }
-        p += c.len_utf8();
-    }
-    let key_end = p;
-    if key_end == key_start || bytes.get(p) != Some(&b':') {
-        return spans;
-    }
-    p += 1;
-    while p < line.len() && bytes[p].is_ascii_digit() {
-        p += 1;
-    }
-    while p < line.len() && matches!(bytes[p], b' ' | b'\t') {
-        p += 1;
-    }
-    if bytes.get(p) != Some(&b'"') {
-        return spans;
-    }
-    let open = p;
-    p += 1;
-    let mut close = None;
-    while p < line.len() {
-        match bytes[p] {
-            b'\\' => p += 2,
-            b'"' => {
-                p += 1;
-                close = Some(p);
-                break;
-            }
-            _ => p += 1,
-        }
-    }
-    let Some(close) = close else {
-        return spans;
+    let Some(entry) = loc_entry_on_line(line, base) else {
+        return Vec::new();
     };
-    spans.push((base + key_start, base + key_end));
-    spans.push((base + open, base + close));
-    if close > open + 2 {
-        spans.push((base + open + 1, base + close - 1));
+    let mut spans = vec![entry.key, entry.quoted];
+    if let Some(inner) = entry.inner {
+        spans.push(inner);
     }
-    spans.push((base + key_start, base + close));
+    spans.push(entry.whole);
     spans
 }
 

@@ -1,6 +1,7 @@
 pub mod call_hierarchy;
 pub mod code_action_handler;
 pub mod completion_handler;
+pub mod document_highlight_handler;
 pub mod document_symbols;
 pub mod folding_range_handler;
 pub mod handler;
@@ -9,4 +10,5 @@ pub mod inlay_hint_handler;
 pub mod rename;
 pub mod selection_range_handler;
 pub mod semantic_tokens;
+pub mod text_scan;
 pub mod workspace_symbols;

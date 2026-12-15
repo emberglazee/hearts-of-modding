@@ -9,6 +9,7 @@ use tower_lsp_server::ls_types::*;
 use crate::backend::Backend;
 use crate::data::entity_lookup;
 use crate::lsp::call_hierarchy;
+use crate::lsp::document_highlight_handler;
 use crate::lsp::document_symbols;
 use crate::lsp::folding_range_handler;
 use crate::lsp::rename;
@@ -217,6 +218,7 @@ impl LanguageServer for Backend {
                     ..Default::default()
                 }),
                 document_symbol_provider: Some(OneOf::Left(true)),
+                document_highlight_provider: Some(OneOf::Left(true)),
                 workspace_symbol_provider: Some(OneOf::Left(true)),
                 call_hierarchy_provider: Some(CallHierarchyServerCapability::Simple(true)),
                 inlay_hint_provider: Some(OneOf::Left(true)),
@@ -1589,6 +1591,42 @@ impl LanguageServer for Backend {
             }
         }
         Ok(None)
+    }
+
+    /// Document highlights for the symbol under the cursor. Script files use
+    /// the fresh AST (keys and tags as WRITE, comparison keys and values as
+    /// READ, literals as TEXT) with a lexical fallback for comments and
+    /// unparsed regions; localization files match keys and `$refs$`; line data
+    /// matches identical tokens.
+    async fn document_highlight(
+        &self,
+        params: DocumentHighlightParams,
+    ) -> Result<Option<Vec<DocumentHighlight>>> {
+        let _guard = self.processing_guard();
+        let position_params = params.text_document_position_params;
+        let uri = position_params.text_document.uri.to_string();
+        let position = position_params.position;
+        if uri.ends_with(".yml") {
+            let Some(content) = self.documents.get(&uri) else {
+                return Ok(None);
+            };
+            let highlights = document_highlight_handler::loc_highlights(content.as_str(), position);
+            return Ok(highlights);
+        }
+        if self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri)) {
+            let Some(content) = self.documents.get(&uri) else {
+                return Ok(None);
+            };
+            let highlights =
+                document_highlight_handler::line_highlights(content.as_str(), position);
+            return Ok(highlights);
+        }
+        match self.get_or_parse_ast(&uri).await {
+            Some((script, _)) => Ok(document_highlight_handler::script_highlights(
+                &script, position,
+            )),
+            None => Ok(None),
+        }
     }
 
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
