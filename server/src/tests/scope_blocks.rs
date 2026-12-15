@@ -897,6 +897,80 @@ country_event = {
     );
 }
 
+/// Character-scope trigger iterators push Character inside their body. The
+/// iterator itself is called on a country, but its triggers run once per
+/// scientist / leader / character, which is a Character.
+#[test]
+fn character_trigger_iterators_push_character() {
+    const URI: &str = "/mod/events/test_loop.txt";
+    let ctx = TestCtx::new().with_scope_validation(true);
+    for key in [
+        "any_scientist",
+        "any_active_scientist",
+        "any_army_leader",
+        "any_navy_leader",
+        "any_unit_leader",
+        "any_character",
+        "all_character",
+        "all_army_leader",
+        "all_navy_leader",
+        "all_unit_leader",
+        "all_scientists",
+        "all_active_scientist",
+        "all_operative_leader",
+    ] {
+        let src = format!(
+            r#"add_namespace = test
+country_event = {{
+    id = test.10
+    option = {{
+        {key} = {{
+            is_character = yes
+            has_character_flag = test_flag
+        }}
+    }}
+}}"#
+        );
+        let diags = ctx.walk(
+            &src,
+            URI,
+            initial_scope_for_uri(URI),
+            vec![Box::new(V2ScopeRule)],
+            vec![],
+        );
+        let bad = mismatched(&diags);
+        assert!(
+            bad.is_empty(),
+            "expected {key} to push Character scope, got {bad:#?}"
+        );
+    }
+
+    // Positive control: a State-only trigger in the body is rejected, so the
+    // body is Character scope rather than the inherited Country scope.
+    const CONTROL: &str = r#"add_namespace = test
+country_event = {
+    id = test.11
+    option = {
+        any_scientist = {
+            is_capital = yes
+        }
+    }
+}"#;
+    let diags = ctx.walk(
+        CONTROL,
+        URI,
+        initial_scope_for_uri(URI),
+        vec![Box::new(V2ScopeRule)],
+        vec![],
+    );
+    let bad = mismatched(&diags);
+    assert!(
+        bad.iter()
+            .any(|m| m.contains("is_capital") && m.contains("Character scope")),
+        "any_scientist body is Character scope, got {bad:#?}"
+    );
+}
+
 /// An array whose element scope cannot be resolved keeps its loop body
 /// unchecked (Polymorphic) rather than validated against the caller's scope.
 #[test]

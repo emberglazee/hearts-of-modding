@@ -19,6 +19,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **The `limit` inside `set_state_province_controller` is now checked on the old controller of each province.** Country triggers in it, such as `is_ally_with`, no longer report HOM004 when the effect is called from a state.
 
+- **A per-character trigger iterator now checks its body on the character it iterates.** Character triggers such as `has_scientist_level` no longer report HOM004 inside `any_scientist`, `any_active_scientist` and the `all_*` variants.
+
 ## [v0.35.0] - 2026-12-14
 
 ### ✨ Added

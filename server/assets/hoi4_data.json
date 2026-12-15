@@ -300,10 +300,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Character",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -334,10 +334,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Character",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -351,10 +351,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Character",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -487,10 +487,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Character",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -589,10 +589,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Character",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -640,10 +640,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Character",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -786,10 +786,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Character",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -820,10 +820,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Character",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -837,10 +837,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Character",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -1043,10 +1043,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Character",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -1210,10 +1210,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Character",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -1312,10 +1312,10 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": null,
+			"pushes_scope": "Character",
 			"parameters": {},
 			"examples": [],
-			"stack_behaviour": "passthrough",
+			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": "",
 			"notes": ""
@@ -11926,7 +11926,7 @@
 				],
 				"usage_restriction": ""
 			},
-			"pushes_scope": "Country",
+			"pushes_scope": "Character",
 			"stack_behaviour": "push",
 			"block_type": "value_trigger",
 			"version_added": ""
