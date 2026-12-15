@@ -13,6 +13,27 @@ const KNOWN_IGNORED_FILES: &[&str] = &[
     "licenses.txt",
 ];
 
+pub(crate) fn relative_path_label(path: &Path, roots: &[PathBuf]) -> String {
+    for root in roots.iter().rev() {
+        if let Ok(rel) = path.strip_prefix(root) {
+            return rel.to_string_lossy().replace('\\', "/");
+        }
+    }
+    // Scanner paths usually share the canonical roots, but a symlinked
+    // workspace can spell the same file differently; try once canonicalized
+    // before giving up on the path and falling back to the file name.
+    if let Ok(canonical) = path.canonicalize() {
+        for root in roots.iter().rev() {
+            if let Ok(rel) = canonical.strip_prefix(root) {
+                return rel.to_string_lossy().replace('\\', "/");
+            }
+        }
+    }
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+}
+
 /// Check whether a file path matches known-ignored patterns that should never
 /// be parsed as HOI4 script.
 ///
@@ -424,6 +445,24 @@ mod tests {
 
         // No special chars stays unchanged
         assert_eq!(escape_filename_chars("simple_path"), "simple_path");
+    }
+
+    #[test]
+    fn test_relative_path_label_prefers_highest_priority_root() {
+        let roots = vec![PathBuf::from("/game"), PathBuf::from("/ws")];
+        // Last root = highest priority (workspace shadows game).
+        assert_eq!(
+            relative_path_label(Path::new("/ws/interface/HoM_goals.gfx"), &roots),
+            "interface/HoM_goals.gfx"
+        );
+        assert_eq!(
+            relative_path_label(Path::new("/game/common/x.txt"), &roots),
+            "common/x.txt"
+        );
+        assert_eq!(
+            relative_path_label(Path::new("/elsewhere/foo.txt"), &roots),
+            "foo.txt"
+        );
     }
 
     #[test]

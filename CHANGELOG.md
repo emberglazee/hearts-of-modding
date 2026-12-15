@@ -27,6 +27,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 ### 🩹 Fixed
 
+- **Hovering a sprite no longer repeats its definition location.** Hover tooltips show definition locations as workspace-relative `path:line` links like the document link tooltips, and the sprite hover leaves the location to the link tooltip instead of printing it twice.
+
 - **A state category, resource or building name that differs from its definition only in letter case now shows a HINT (HOM5020) instead of an unknown-name warning.** The game accepts any casing, and the hint names the definition's spelling with a quick fix to adopt it.
 
 - **The dynamic country tag warnings no longer share their codes with the state category and resource checks.** They are HOM4007 and HOM4008.

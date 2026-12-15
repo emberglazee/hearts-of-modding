@@ -370,17 +370,32 @@ impl Backend {
             .collect()
     }
 
-    pub(crate) fn make_file_link(&self, path: &str) -> String {
-        // Try to canonicalize for absolute path if possible
+    /// `file://` URL for a path (canonicalized when possible), Windows
+    /// separators normalized. Callers that build a markdown link around their
+    /// own display label (character portrait entries) use this directly.
+    pub(crate) fn file_url(path: &str) -> String {
         let abs_path = std::path::Path::new(path)
             .canonicalize()
             .unwrap_or_else(|_| std::path::PathBuf::from(path));
-        format!(
-            "[{}]({}://{})",
-            path,
-            "file",
-            abs_path.to_string_lossy().replace("\\", "/")
-        )
+        format!("file://{}", abs_path.to_string_lossy().replace("\\", "/"))
+    }
+
+    /// Clickable location reference for hover tooltips: workspace-relative
+    /// `path:line` label (1-based line when known) linking to the file. Uses
+    /// the same label format as the DocumentLink tooltips so every "where is
+    /// this defined" readout looks the same.
+    pub(crate) fn location_link(&self, path: &str, line_1based: Option<u32>) -> String {
+        let roots = self.workspace_roots.load();
+        let label = crate::utils::fs_util::relative_path_label(std::path::Path::new(path), &roots);
+        let display = match line_1based {
+            Some(line) => format!("{label}:{line}"),
+            None => label,
+        };
+        format!("[{display}]({})", Self::file_url(path))
+    }
+
+    pub(crate) fn make_file_link(&self, path: &str) -> String {
+        self.location_link(path, None)
     }
 
     /// Parse and cache the AST for a URI. Returns (Arc<Script>, parse_errors).

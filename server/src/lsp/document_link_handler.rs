@@ -76,14 +76,7 @@ fn same_file(target: &Path, current: Option<&Path>) -> bool {
 }
 
 fn file_label(path: &Path, roots: &[PathBuf]) -> String {
-    for root in roots.iter().rev() {
-        if let Ok(rel) = path.strip_prefix(root) {
-            return rel.to_string_lossy().replace('\\', "/");
-        }
-    }
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+    crate::utils::fs_util::relative_path_label(path, roots)
 }
 
 /// Resolve a mod-relative asset path (`gfx/...`) to the winning root file.

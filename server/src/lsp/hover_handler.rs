@@ -77,7 +77,7 @@ impl Backend {
                                 ));
                                 hover_text.push_str(&format!(
                                     "Defined in: {}\n\n---\n\n",
-                                    self.make_file_link(&ach.path)
+                                    self.location_link(&ach.path, Some(ach.range.start_line + 1))
                                 ));
                             }
                         } else if entry.key.ends_with("_DESC") {
@@ -94,7 +94,7 @@ impl Backend {
                                 ));
                                 hover_text.push_str(&format!(
                                     "Defined in: {}\n\n---\n\n",
-                                    self.make_file_link(&ach.path)
+                                    self.location_link(&ach.path, Some(ach.range.start_line + 1))
                                 ));
                             }
                         }
@@ -743,7 +743,10 @@ impl Backend {
 
                         ach_text.push_str(&format!(
                             "\n---\nDefined in: {}",
-                            self.make_file_link(&achievement.path)
+                            self.location_link(
+                                &achievement.path,
+                                Some(achievement.range.start_line + 1)
+                            )
                         ));
                         push_section(&mut hover_text, &ach_text);
                     }
@@ -820,7 +823,7 @@ impl Backend {
 
                         t_text.push_str(&format!(
                             "\n\n---\nDefined in: {}",
-                            self.make_file_link(&tech.path)
+                            self.location_link(&tech.path, Some(tech.range.start_line + 1))
                         ));
                         push_section(&mut hover_text, &t_text);
                     }
@@ -842,7 +845,7 @@ impl Backend {
                         }
                         tg_text.push_str(&format!(
                             "\n\n---\nDefined in: {}",
-                            self.make_file_link(&tag.path)
+                            self.location_link(&tag.path, Some(tag.range.start_line + 1))
                         ));
                         push_section(&mut hover_text, &tg_text);
                     }
@@ -891,7 +894,10 @@ impl Backend {
                                         "### 🗺️ State: {}\n\nID: `{}`\n\nDefined in: {}",
                                         state_name,
                                         id,
-                                        self.make_file_link(&state.path)
+                                        self.location_link(
+                                            &state.path,
+                                            Some(state.range.start_line + 1)
+                                        )
                                     ),
                                 );
                             }
@@ -925,7 +931,10 @@ impl Backend {
                                 ));
                                 text.push_str(&format!(
                                     "\nDefined in: {}",
-                                    self.make_file_link(&province.path)
+                                    self.location_link(
+                                        &province.path,
+                                        Some(province.range.start_line + 1)
+                                    )
                                 ));
                                 push_section(&mut hover_text, &text);
                             }
@@ -967,7 +976,10 @@ impl Backend {
                                 ));
                                 text.push_str(&format!(
                                     "\nDefined in: {}",
-                                    self.make_file_link(&region.path)
+                                    self.location_link(
+                                        &region.path,
+                                        Some(region.range.start_line + 1)
+                                    )
                                 ));
                                 push_section(&mut hover_text, &text);
                             }
@@ -1074,7 +1086,10 @@ impl Backend {
                                 &format!(
                                     "### 📜 Scripted Trigger: {}\n\nDefined in: {}",
                                     identifier,
-                                    self.make_file_link(&entity.path)
+                                    self.location_link(
+                                        &entity.path,
+                                        Some(entity.range.start_line + 1)
+                                    )
                                 ),
                             );
                         } else {
@@ -1086,7 +1101,10 @@ impl Backend {
                                     &format!(
                                         "### 🛠️ Scripted Effect: {}\n\nDefined in: {}",
                                         identifier,
-                                        self.make_file_link(&entity.path)
+                                        self.location_link(
+                                            &entity.path,
+                                            Some(entity.range.start_line + 1)
+                                        )
                                     ),
                                 );
                             } else {
@@ -1098,7 +1116,10 @@ impl Backend {
                                         &format!(
                                             "### 📝 Scripted Localisation: {}\n\nDefined in: {}",
                                             identifier,
-                                            self.make_file_link(&loc.path)
+                                            self.location_link(
+                                                &loc.path,
+                                                Some(loc.range.start_line + 1)
+                                            )
                                         ),
                                     );
                                 }
@@ -1114,7 +1135,10 @@ impl Backend {
                             &format!(
                                 "### 🗳️ Ideology: {}\n\nDefined in: {}\n\nSub-ideologies: {}",
                                 ideology.name,
-                                self.make_file_link(&ideology.path),
+                                self.location_link(
+                                    &ideology.path,
+                                    Some(ideology.range.start_line + 1)
+                                ),
                                 ideology.sub_ideologies.join(", ")
                             ),
                         );
@@ -1123,14 +1147,14 @@ impl Backend {
                     // Check sub-ideologies
                     let sid_map = &self.scanner_data.sub_ideologies;
                     if let Some(entry) = sid_map.get(identifier.as_str()) {
-                        let (parent, _, path) = entry.value().resolve();
+                        let (parent, range, path) = entry.value().resolve();
                         push_section(
                             &mut hover_text,
                             &format!(
                                 "### 🗳️ Sub-Ideology: {}\n\nParent Ideology: `{}`\n\nDefined in: {}",
                                 identifier,
                                 parent,
-                                self.make_file_link(path)
+                                self.location_link(path, Some(range.start_line + 1))
                             ),
                         );
                     }
@@ -1144,7 +1168,10 @@ impl Backend {
                                 "### 🎖️ Trait: {}\n\nType: `{}`\n\nDefined in: {}",
                                 trait_info.name,
                                 trait_info.trait_type,
-                                self.make_file_link(&trait_info.path)
+                                self.location_link(
+                                    &trait_info.path,
+                                    Some(trait_info.range.start_line + 1)
+                                )
                             ),
                         );
                     }
@@ -1168,13 +1195,15 @@ impl Backend {
                             root = r.parent();
                         }
 
+                        // No `Defined in:` line here: the value's DocumentLink
+                        // tooltip already carries the definition file:line and
+                        // VS Code renders it inside the same hover box, so the
+                        // old line showed the location twice.
                         push_section(
                             &mut hover_text,
                             &format!(
-                                "### 🖼️ Sprite: {}\n\nTexture: {}\n\nDefined in: {}",
-                                sprite.name,
-                                texture_link,
-                                self.make_file_link(&sprite.path)
+                                "### 🖼️ Sprite: {}\n\nTexture: {}",
+                                sprite.name, texture_link
                             ),
                         );
                     }
@@ -1199,7 +1228,7 @@ impl Backend {
                                 "### 📅 Event: {}\n\nType: `{}`\n\nDefined in: {}\n\nTriggers: {}\n\nCalled by: {}",
                                 event.id,
                                 event.event_type,
-                                self.make_file_link(&event.path),
+                                self.location_link(&event.path, Some(event.range.start_line + 1)),
                                 trigger_text,
                                 called_by,
                             ),
@@ -1215,7 +1244,7 @@ impl Backend {
                                 "### 💡 Idea: {}\n\nCategory: `{}`\n\nDefined in: {}",
                                 idea.name,
                                 idea.category,
-                                self.make_file_link(&idea.path)
+                                self.location_link(&idea.path, Some(idea.range.start_line + 1))
                             ),
                         );
                     }
@@ -1280,7 +1309,7 @@ impl Backend {
                                                 texture_link = format!(
                                                     "[{}]({})",
                                                     sprite_name,
-                                                    self.make_file_link(
+                                                    Backend::file_url(
                                                         &full_texture.to_string_lossy()
                                                     )
                                                 );
@@ -1299,7 +1328,7 @@ impl Backend {
                                                 texture_link = format!(
                                                     "[{}]({})",
                                                     sprite_name,
-                                                    self.make_file_link(
+                                                    Backend::file_url(
                                                         &full_texture.to_string_lossy()
                                                     )
                                                 );
@@ -1362,7 +1391,10 @@ impl Backend {
 
                         char_text.push_str(&format!(
                             "\n---\nDefined in: {}",
-                            self.make_file_link(&character.path)
+                            self.location_link(
+                                &character.path,
+                                Some(character.range.start_line + 1)
+                            )
                         ));
                         push_section(&mut hover_text, &char_text);
                     }
@@ -1446,7 +1478,7 @@ impl Backend {
 
                         text.push_str(&format!(
                             "\n---\nDefined in: {}",
-                            self.make_file_link(&ability.path)
+                            self.location_link(&ability.path, Some(ability.range.start_line + 1))
                         ));
                         push_section(&mut hover_text, &text);
                     }
@@ -1522,7 +1554,7 @@ impl Backend {
 
                         text.push_str(&format!(
                             "\n\n---\nDefined in: {}",
-                            self.make_file_link(&portrait.path)
+                            self.location_link(&portrait.path, Some(portrait.range.start_line + 1))
                         ));
                         push_section(&mut hover_text, &text);
                     }
@@ -1560,7 +1592,7 @@ impl Backend {
 
                         text.push_str(&format!(
                             "\n---\nDefined in: {}",
-                            self.make_file_link(&plan.path)
+                            self.location_link(&plan.path, Some(plan.range.start_line + 1))
                         ));
                         push_section(&mut hover_text, &text);
                     }
@@ -1651,7 +1683,10 @@ impl Backend {
                             &format!(
                                 "### 🔧 Custom Modifier: {}\n\nDefined in: {}",
                                 identifier,
-                                self.make_file_link(&modifier.path)
+                                self.location_link(
+                                    &modifier.path,
+                                    Some(modifier.range.start_line + 1)
+                                )
                             ),
                         );
                     }
@@ -1696,8 +1731,10 @@ impl Backend {
                     // Check variables
                     let var_map = &self.scanner_data.variables;
                     if let Some(vars) = var_map.get(identifier.as_str()) {
-                        let paths: Vec<String> =
-                            vars.iter().map(|v| self.make_file_link(&v.path)).collect();
+                        let paths: Vec<String> = vars
+                            .iter()
+                            .map(|v| self.location_link(&v.path, Some(v.range.start_line + 1)))
+                            .collect();
                         push_section(
                             &mut hover_text,
                             &format!(
@@ -1716,7 +1753,7 @@ impl Backend {
                             .map(|t| {
                                 format!(
                                     "{} ({})",
-                                    self.make_file_link(&t.path),
+                                    self.location_link(&t.path, Some(t.range.start_line + 1)),
                                     if t.is_global { "Global" } else { "Local" }
                                 )
                             })
@@ -1740,7 +1777,7 @@ impl Backend {
                                 "### 🎵 Music Asset: {}\n\nFile: `{}`\n\nDefined in: {}",
                                 asset.name,
                                 asset.file,
-                                self.make_file_link(&asset.path)
+                                self.location_link(&asset.path, Some(asset.range.start_line + 1))
                             ),
                         );
                     }
@@ -1752,7 +1789,10 @@ impl Backend {
                             &format!(
                                 "### 📻 Music Station: {}\n\nDefined in: {}",
                                 station.name,
-                                self.make_file_link(&station.path)
+                                self.location_link(
+                                    &station.path,
+                                    Some(station.range.start_line + 1)
+                                )
                             ),
                         );
                     }
@@ -1764,7 +1804,7 @@ impl Backend {
                             &format!(
                                 "### 🎶 Song: {}\n\nDefined in: {}",
                                 song.name,
-                                self.make_file_link(&song.path)
+                                self.location_link(&song.path, Some(song.range.start_line + 1))
                             ),
                         );
                     }
@@ -1788,7 +1828,7 @@ impl Backend {
                                 "### 🔊 Sound: {}\n\nFile: {}\n\nDefined in: {}",
                                 sound.name,
                                 file_link,
-                                self.make_file_link(&sound.path)
+                                self.location_link(&sound.path, Some(sound.range.start_line + 1))
                             ),
                         );
                     }
@@ -1801,7 +1841,7 @@ impl Backend {
                                 "### 🔉 Sound Effect: {}\n\nSounds: `{}`\n\nDefined in: {}",
                                 effect.name,
                                 effect.sounds.join(", "),
-                                self.make_file_link(&effect.path)
+                                self.location_link(&effect.path, Some(effect.range.start_line + 1))
                             ),
                         );
                     }
@@ -1813,7 +1853,10 @@ impl Backend {
                             &format!(
                                 "### 📉 Sound Falloff: {}\n\nDefined in: {}",
                                 falloff.name,
-                                self.make_file_link(&falloff.path)
+                                self.location_link(
+                                    &falloff.path,
+                                    Some(falloff.range.start_line + 1)
+                                )
                             ),
                         );
                     }
@@ -1826,7 +1869,10 @@ impl Backend {
                                 "### 📂 Sound Category: {}\n\nEffects: `{}`\n\nDefined in: {}",
                                 category.name,
                                 category.soundeffects.join(", "),
-                                self.make_file_link(&category.path)
+                                self.location_link(
+                                    &category.path,
+                                    Some(category.range.start_line + 1)
+                                )
                             ),
                         );
                     }
@@ -1843,7 +1889,7 @@ impl Backend {
                                 unit.combat_width,
                                 unit.is_support,
                                 unit.categories.join(", "),
-                                self.make_file_link(&unit.path)
+                                self.location_link(&unit.path, Some(unit.range.start_line + 1))
                             ),
                         );
                     }
