@@ -1102,18 +1102,34 @@ impl ScopeStack {
     /// Scope-changing array loops need their block body to read the `array =`
     /// argument; callers that have it use [`Self::resolve_block_entry_scope`].
     pub fn resolve_entry_scope(&self, key: &str, ctx: &ScopeCtx) -> (Scope, bool) {
-        // `teleport_armies`'s `limit` is checked for the owner of the armies
-        // (a country), not in the State scope that calls the effect; PREV inside
-        // it is the calling state. Official docs: "trigger will be checked for
-        // owner of armies and will only teleport if true ... the owner of the
-        // army and prev is the scope that calls teleport_armies". Must run
-        // before the transparent-block check: `limit` is transparent.
-        if key.eq_ignore_ascii_case("limit")
-            && ctx
+        // `limit` blocks whose THIS is a Country even though the effect is
+        // State-scoped. Must run before the transparent-block check: `limit`
+        // is transparent.
+        if key.eq_ignore_ascii_case("limit") {
+            // `teleport_armies`'s `limit` is checked for the owner of the
+            // armies (a country), not in the State scope that calls the
+            // effect; PREV inside it is the calling state. Official docs:
+            // "trigger will be checked for owner of armies and will only
+            // teleport if true ... the owner of the army and prev is the scope
+            // that calls teleport_armies".
+            if ctx
                 .parent_key
                 .is_some_and(|p| p.eq_ignore_ascii_case("teleport_armies"))
-        {
-            return (Scope::Country, false);
+            {
+                return (Scope::Country, false);
+            }
+            // `set_state_province_controller`'s `limit` is checked for the old
+            // controller of each province (a country), not in the State scope
+            // that calls the effect. Official docs: "will be checked old
+            // controller of each province. will only update controller if
+            // true"; the documented example uses country triggers (`tag`,
+            // `is_in_faction_with`).
+            if ctx
+                .parent_key
+                .is_some_and(|p| p.eq_ignore_ascii_case("set_state_province_controller"))
+            {
+                return (Scope::Country, false);
+            }
         }
 
         // 1. Transparent block (AND, OR, NOT, limit, if)

@@ -833,6 +833,70 @@ country_event = {
     );
 }
 
+/// `set_state_province_controller`'s `limit` is evaluated for the old
+/// controller of each province (a Country) even though the effect itself is
+/// State-scoped, so country triggers inside it are valid.
+#[test]
+fn set_state_province_controller_limit_runs_on_the_old_controller() {
+    const URI: &str = "/mod/events/test_loop.txt";
+    const SRC: &str = r#"add_namespace = test
+country_event = {
+    id = test.8
+    option = {
+        every_owned_state = {
+            set_state_province_controller = {
+                controller = ROOT
+                limit = {
+                    is_ally_with = ROOT
+                    has_military_access_to = ROOT
+                }
+            }
+        }
+    }
+}"#;
+    let ctx = TestCtx::new().with_scope_validation(true);
+    let diags = ctx.walk(
+        SRC,
+        URI,
+        initial_scope_for_uri(URI),
+        vec![Box::new(V2ScopeRule)],
+        vec![],
+    );
+    let bad = mismatched(&diags);
+    assert!(
+        bad.is_empty(),
+        "set_state_province_controller limit runs on the old controller, got {bad:#?}"
+    );
+
+    // Positive control: the limit really is Country scope, so a State-only
+    // trigger inside it is still rejected.
+    const STATE_TRIGGER: &str = r#"add_namespace = test
+country_event = {
+    id = test.9
+    option = {
+        every_owned_state = {
+            set_state_province_controller = {
+                controller = ROOT
+                limit = { is_capital = yes }
+            }
+        }
+    }
+}"#;
+    let diags = ctx.walk(
+        STATE_TRIGGER,
+        URI,
+        initial_scope_for_uri(URI),
+        vec![Box::new(V2ScopeRule)],
+        vec![],
+    );
+    let bad = mismatched(&diags);
+    assert!(
+        bad.iter()
+            .any(|m| m.contains("is_capital") && m.contains("Country scope")),
+        "set_state_province_controller limit runs in Country scope, got {bad:#?}"
+    );
+}
+
 /// An array whose element scope cannot be resolved keeps its loop body
 /// unchecked (Polymorphic) rather than validated against the caller's scope.
 #[test]

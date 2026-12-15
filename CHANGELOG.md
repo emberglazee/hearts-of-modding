@@ -17,6 +17,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **The dynamic country tag warnings no longer share their codes with the state category and resource checks.** They are HOM4007 and HOM4008.
 
+- **The `limit` inside `set_state_province_controller` is now checked on the old controller of each province.** Country triggers in it, such as `is_ally_with`, no longer report HOM004 when the effect is called from a state.
+
 ## [v0.35.0] - 2026-12-14
 
 ### ✨ Added
