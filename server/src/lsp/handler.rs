@@ -12,6 +12,7 @@ use crate::lsp::call_hierarchy;
 use crate::lsp::document_symbols;
 use crate::lsp::folding_range_handler;
 use crate::lsp::rename;
+use crate::lsp::selection_range_handler;
 use crate::lsp::semantic_tokens;
 use crate::lsp::workspace_symbols;
 use crate::parser::ast;
@@ -220,6 +221,7 @@ impl LanguageServer for Backend {
                 call_hierarchy_provider: Some(CallHierarchyServerCapability::Simple(true)),
                 inlay_hint_provider: Some(OneOf::Left(true)),
                 folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
+                selection_range_provider: Some(SelectionRangeProviderCapability::Simple(true)),
                 rename_provider: Some(OneOf::Right(RenameOptions {
                     prepare_provider: Some(true),
                     work_done_progress_options: WorkDoneProgressOptions::default(),
@@ -1330,6 +1332,43 @@ impl LanguageServer for Backend {
             folding_range_handler::script_folding_ranges(text)
         };
         Ok(Some(ranges))
+    }
+
+    /// Selection-range ladder for Expand Selection.
+    ///
+    /// Script files combine the fresh AST (statements, block interiors, quoted
+    /// strings) with a lexical pass for comments and brace interiors;
+    /// localization and line-data files use their line grammars. Every chain
+    /// starts at the cursor and ends at the whole document.
+    async fn selection_range(
+        &self,
+        params: SelectionRangeParams,
+    ) -> Result<Option<Vec<SelectionRange>>> {
+        let _guard = self.processing_guard();
+        let uri = params.text_document.uri.to_string();
+        let positions = params.positions;
+        if uri.ends_with(".yml") {
+            let Some(content) = self.documents.get(&uri) else {
+                return Ok(None);
+            };
+            let ranges =
+                selection_range_handler::loc_selection_ranges(content.as_str(), &positions);
+            return Ok(Some(ranges));
+        }
+        if self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri)) {
+            let Some(content) = self.documents.get(&uri) else {
+                return Ok(None);
+            };
+            let ranges =
+                selection_range_handler::line_selection_ranges(content.as_str(), &positions);
+            return Ok(Some(ranges));
+        }
+        match self.get_or_parse_ast(&uri).await {
+            Some((script, _)) => Ok(Some(selection_range_handler::script_selection_ranges(
+                &script, &positions,
+            ))),
+            None => Ok(None),
+        }
     }
 
     async fn document_color(&self, params: DocumentColorParams) -> Result<Vec<ColorInformation>> {

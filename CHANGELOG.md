@@ -11,6 +11,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Code folding for script, localization and map CSV files.** Braces fold a block while keeping its closing brace visible, runs of two or more comments fold as comments, and `###` section banners fold through the next banner. Localization files also fold the whole language block under the `l_<language>:` line.
 
+- **Expand Selection (Shift+Alt+Right/Left Arrow) now follows the mod file structure.** In script files it grows from the word under the cursor to its `key = value` entry, the block body, the whole block and each enclosing definition; localization files step through the entry, the quoted value and the language block; map CSV files step through cells and lines.
+
 ### 🩹 Fixed
 
 - **A state category, resource or building name that differs from its definition only in letter case now shows a HINT (HOM5020) instead of an unknown-name warning.** The game accepts any casing, and the hint names the definition's spelling with a quick fix to adopt it.

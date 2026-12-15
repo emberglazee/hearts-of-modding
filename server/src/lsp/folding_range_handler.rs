@@ -42,7 +42,9 @@ pub(crate) fn line_folding_ranges(text: &str) -> Vec<FoldingRange> {
     ranges
 }
 
-fn loc_language_header(line: &str) -> Option<&str> {
+/// `l_<language>:` header lines accepted in localization files. Shared with
+/// `selection_range_handler` so header detection cannot drift.
+pub(crate) fn loc_language_header(line: &str) -> Option<&str> {
     let trimmed = line.trim();
     let (name, rest) = trimmed.split_once(':')?;
     if !rest.trim().is_empty() {

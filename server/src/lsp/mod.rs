@@ -7,5 +7,6 @@ pub mod handler;
 pub mod hover_handler;
 pub mod inlay_hint_handler;
 pub mod rename;
+pub mod selection_range_handler;
 pub mod semantic_tokens;
 pub mod workspace_symbols;
