@@ -2,13 +2,14 @@
 //!
 //! Three link families, all resolved from existing scanner indexes:
 //! - localization keys: values of loc-bearing script keys (`title`, `desc`,
-//!   `name`, `text`, `tooltip`, `*_tooltip`, `localization_key`) that name a
-//!   scanned loc entry link to the loc file that defines the key; `$KEY$`
-//!   placeholders in localization values link to the defining loc file.
-//!   The script-side keys are an allowlist on purpose: country tags,
-//!   ideologies and idea/focus ids all have same-named loc keys, so matching
-//!   every script value against the loc index turns `tag = GER` or
-//!   `ideology = fascism` into loc links.
+//!   `name`, `text`, `tooltip`, `*_tooltip`, `localization_key`, ...) that
+//!   name a scanned loc entry link to the loc file that defines the key;
+//!   `$KEY$` placeholders in localization values link to the defining loc
+//!   file. The key table is `utils::loc_preview::loc_reference_kind`, shared
+//!   with the localization inlay hints: country tags, ideologies and
+//!   idea/focus ids all have same-named loc keys, so matching every script
+//!   value against the loc index turns `tag = GER` or `ideology = fascism`
+//!   into loc links.
 //! - sprite references: script values that match a scanned sprite name link
 //!   to the `.gfx` file that defines it.
 //! - texture paths: values of `texturefile` / `texturefile1` / `texturefile2`
@@ -45,12 +46,7 @@ pub(crate) struct LinkIndex<'a> {
 }
 
 fn is_localization_reference_key(key: &str) -> bool {
-    let lower = key.to_ascii_lowercase();
-    lower.ends_with("_tooltip")
-        || matches!(
-            lower.as_str(),
-            "title" | "desc" | "text" | "name" | "tooltip" | "localization_key"
-        )
+    crate::utils::loc_preview::is_loc_reference_key(key)
 }
 
 fn is_texture_key(key: &str) -> bool {
@@ -441,6 +437,32 @@ mod tests {
         let text = "tag = GER\nideology = fascism\ntitle = MISSING_KEY\nadd_ideas = GER\n";
         let (script, _) = parse_script(text);
         assert!(script_links(&script, &index).is_none());
+    }
+
+    #[test]
+    fn script_links_use_the_shared_loc_reference_key_table() {
+        let tree = TempTree::new("shared_loc_keys");
+        let loc_path = tree.write(
+            "localisation/english/a_l_english.yml",
+            "l_english:\n KEY: \"x\"\n",
+        );
+        let localization = DashMap::new();
+        insert_loc(&localization, "KEY", &loc_path, 1);
+        let sprites = DashMap::new();
+        let roots = vec![tree.root.clone()];
+        let index = LinkIndex {
+            localization: &localization,
+            sprites: &sprites,
+            roots: &roots,
+            current_path: None,
+        };
+
+        // Strict keys added by sharing the table with the inlay provider:
+        // flavor and custom_tooltip now link just like title/desc.
+        let text = "flavor = KEY\ncustom_tooltip = KEY\n";
+        let (script, _) = parse_script(text);
+        let links = link_tuples(script_links(&script, &index));
+        assert_eq!(links.len(), 2, "both shared-table keys link: {links:?}");
     }
 
     #[test]

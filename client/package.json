@@ -110,6 +110,31 @@
 					"default": false,
 					"description": "Indent variant localization keys (e.g., _DEF, _ADJ, _desc) with an additional tab to improve visual hierarchy."
 				},
+				"hoi4.inlayHints.ideaPicturePrefix": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show the implicit GFX_idea_ prefix on idea picture values as an inlay hint."
+				},
+				"hoi4.inlayHints.localizationPreviews": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show the resolved localization text after localization key values in script files."
+				},
+				"hoi4.inlayHints.missingLocalization": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show a missing loc hint after localization keys that have no entry."
+				},
+				"hoi4.inlayHints.constantValues": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show the value of file-local @name constants at each use."
+				},
+				"hoi4.inlayHints.translationReference": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show the English text beside each entry in non-English localization files."
+				},
 				"hoi4.showMemoryUsage.enabled": {
 					"type": "boolean",
 					"default": true,

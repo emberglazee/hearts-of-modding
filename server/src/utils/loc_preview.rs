@@ -210,6 +210,116 @@ fn escape_xml(s: &str) -> String {
         .replace('\'', "&apos;")
 }
 
+/// How strongly a script key implies that its value is a localization key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocKeyKind {
+    /// Virtually always a loc key: an unresolved value may be labelled
+    /// `missing loc`.
+    Strict,
+    /// Often a loc key but also holds game identifiers: preview only when an
+    /// entry resolves.
+    Broad,
+}
+
+/// Classify a script property whose value may be a localization key.
+///
+/// One table shared by document links and the localization inlay hints so the
+/// two cannot drift. Links accept either kind; the inlay provider only emits a
+/// `missing loc` label for `Strict` keys.
+pub fn loc_reference_kind(key: &str) -> Option<LocKeyKind> {
+    let lower = key.to_ascii_lowercase();
+    match lower.as_str() {
+        "title" | "desc" | "flavor" | "custom_tooltip" | "confirm_text" | "confirm_title"
+        | "prompt" | "failure_desc" | "success_desc" | "localization_key" => {
+            Some(LocKeyKind::Strict)
+        }
+        "name" | "text" | "tooltip" => Some(LocKeyKind::Broad),
+        _ if lower.ends_with("_tooltip") => Some(LocKeyKind::Broad),
+        _ => None,
+    }
+}
+
+pub fn is_loc_reference_key(key: &str) -> bool {
+    loc_reference_kind(key).is_some()
+}
+
+struct PreparedLocText {
+    text: String,
+    flag_tags: Vec<String>,
+}
+
+/// Normalization shared by the rendered SVG preview and the plain-text inlay
+/// label: resolve nested `$KEY$` references, unescape line breaks and quotes,
+/// extract `@TAG` flags to PUA placeholders, and turn `£icon` / `[...]` markers
+/// into `**[Icon: …]**` / `**[Scope: …]**` tokens.
+fn prepare_loc_text(
+    input: &str,
+    localization: Option<&DashMap<InternedStr, LayeredValue<loc_parser::LocEntry>>>,
+) -> PreparedLocText {
+    let mut resolved = if let Some(loc) = localization {
+        resolve_loc(input, loc, 0)
+    } else {
+        input.to_string()
+    };
+
+    resolved = resolved
+        .replace("\\n", "\n")
+        .replace("\\r\\n", "\n")
+        .replace("\\\"", "\"")
+        .replace("$$", "$");
+
+    // Extract `@TAG` flags to PUA placeholders BEFORE the icon/scope passes:
+    // expanding inline here would let RE_SCOPE re-match the brackets (the old
+    // `****[Scope: Flag: TAG]****` bug). Expansion happens after the scope
+    // pass, at layout time, where the resolver embeds the real flag image.
+    let mut flag_tags: Vec<String> = Vec::new();
+    resolved = RE_FLAG
+        .replace_all(&resolved, |caps: &regex::Captures| {
+            flag_tags.push(caps[1].to_string());
+            format!("\u{e000}{}\u{e001}", flag_tags.len() - 1)
+        })
+        .to_string();
+
+    let mut scope_result = String::new();
+    let mut last_scope_end = 0;
+
+    for cap in RE_SCOPE.captures_iter(&resolved) {
+        let m = cap.get(0).unwrap();
+        scope_result.push_str(&resolved[last_scope_end..m.start()]);
+        let inner = cap.get(1).unwrap().as_str();
+
+        if inner.contains('?') && inner.contains(':') {
+            scope_result.push_str(&format!("**[Condition: {}]**", inner));
+        } else if let Some(var_inner) = inner.strip_prefix('?') {
+            if let Some(pipe_pos) = var_inner.find('|') {
+                scope_result.push_str(&format!("**[Variable: {}]**", &var_inner[..pipe_pos]));
+            } else {
+                scope_result.push_str(&format!("**[Variable: {}]**", var_inner));
+            }
+        } else if inner.find('|').is_some() {
+            scope_result.push_str(&format!("**[Format: {}]**", inner));
+        } else if inner.contains('.') || inner.chars().any(|c| c.is_uppercase()) {
+            scope_result.push_str(&format!("**[Scope: {}]**", inner));
+        } else {
+            scope_result.push_str(&format!("**[{}]**", inner));
+        }
+
+        last_scope_end = m.end();
+    }
+
+    scope_result.push_str(&resolved[last_scope_end..]);
+    // Icons expand AFTER the scope pass: replacing them first emitted
+    // `[Icon: name]`, which RE_SCOPE then re-matched as `**[Scope: Icon: name]**`
+    // (the same re-match class as the flag-placeholder bug above).
+    let resolved = RE_ICON
+        .replace_all(&scope_result, "**[Icon: $1]**")
+        .to_string();
+    PreparedLocText {
+        text: resolved,
+        flag_tags,
+    }
+}
+
 /// Plain variant without flag resolution: `@TAG` renders as `[Flag: TAG]` text.
 pub fn paradox_to_markdown(
     input: &str,
@@ -217,6 +327,92 @@ pub fn paradox_to_markdown(
     color_map: Option<&DashMap<InternedStr, String>>,
 ) -> String {
     paradox_to_markdown_with_flags(input, localization, color_map, &|_| None)
+}
+
+/// A single-line plain-text preview built through the same normalization as
+/// `paradox_to_markdown_with_flags` (nested `$KEY$` resolution, escapes,
+/// `@TAG` flags, `£icon` and `[...]` markers) with markdown emphasis and
+/// colour codes stripped, whitespace collapsed and the result truncated to
+/// `max_chars` characters.
+///
+/// This is the one plain-text localization lane: inlay-hint labels come from
+/// here so the inline text and the rendered hover preview cannot disagree.
+pub fn plain_preview(
+    input: &str,
+    localization: Option<&DashMap<InternedStr, LayeredValue<loc_parser::LocEntry>>>,
+    max_chars: usize,
+) -> Option<String> {
+    let PreparedLocText {
+        text: resolved,
+        flag_tags,
+    } = prepare_loc_text(input, localization);
+    let with_flags = RE_FLAG_TOKEN
+        .replace_all(&resolved, |caps: &regex::Captures| {
+            let tag = caps
+                .get(1)
+                .and_then(|m| m.as_str().parse::<usize>().ok())
+                .and_then(|idx| flag_tags.get(idx));
+            match tag {
+                Some(tag) => format!("[Flag: {tag}]"),
+                None => caps
+                    .get(0)
+                    .map(|m| m.as_str().to_string())
+                    .unwrap_or_default(),
+            }
+        })
+        .to_string();
+    let plain = with_flags.replace("**", "");
+    let plain = RE_COLOR.replace_all(&plain, "").to_string();
+    let collapsed = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return None;
+    }
+    Some(truncate_chars(&collapsed, max_chars))
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max_chars).collect();
+    out.push('…');
+    out
+}
+
+/// Raw value + rendered preview body of a localization display, shared by the
+/// token hover and the inlay-hint tooltip.
+pub fn localization_preview_body(
+    value: &str,
+    localization: Option<&DashMap<InternedStr, LayeredValue<loc_parser::LocEntry>>>,
+    color_map: Option<&DashMap<InternedStr, String>>,
+    flags: &dyn Fn(&str) -> Option<FlagImage>,
+) -> String {
+    format!(
+        "**Raw:** `{value}`\n\n**Preview:**\n\n{}",
+        paradox_to_markdown_with_flags(value, localization, color_map, flags)
+    )
+}
+
+/// Heading line shared by every localization display (token hover, loc-file
+/// hover, inlay-hint tooltip).
+pub fn localization_heading(key: &str) -> String {
+    format!("### 🌐 Localization: {key}")
+}
+
+/// Canonical localization display for hovers and inlay-hint tooltips: heading,
+/// raw value and rendered preview built in one place.
+pub fn localization_entry_markdown(
+    key: &str,
+    value: &str,
+    localization: Option<&DashMap<InternedStr, LayeredValue<loc_parser::LocEntry>>>,
+    color_map: Option<&DashMap<InternedStr, String>>,
+    flags: &dyn Fn(&str) -> Option<FlagImage>,
+) -> String {
+    format!(
+        "{}\n\n{}",
+        localization_heading(key),
+        localization_preview_body(value, localization, color_map, flags)
+    )
 }
 
 /// Flush a buffered run of consecutive text as ONE multi-tspan `<text>`
@@ -259,61 +455,10 @@ pub fn paradox_to_markdown_with_flags(
         }
     }
 
-    let mut resolved = if let Some(loc) = localization {
-        resolve_loc(input, loc, 0)
-    } else {
-        input.to_string()
-    };
-
-    resolved = resolved
-        .replace("\\n", "\n")
-        .replace("\\r\\n", "\n")
-        .replace("\\\"", "\"")
-        .replace("$$", "$");
-
-    // Extract `@TAG` flags to PUA placeholders BEFORE the icon/scope passes:
-    // expanding inline here would let RE_SCOPE re-match the brackets (the old
-    // `****[Scope: Flag: TAG]****` bug). Expansion happens after the scope
-    // pass, at layout time, where the resolver embeds the real flag image.
-    let mut flag_tags: Vec<String> = Vec::new();
-    resolved = RE_FLAG
-        .replace_all(&resolved, |caps: &regex::Captures| {
-            flag_tags.push(caps[1].to_string());
-            format!("\u{e000}{}\u{e001}", flag_tags.len() - 1)
-        })
-        .to_string();
-
-    resolved = RE_ICON.replace_all(&resolved, "**[Icon: $1]**").to_string();
-
-    let mut scope_result = String::new();
-    let mut last_scope_end = 0;
-
-    for cap in RE_SCOPE.captures_iter(&resolved) {
-        let m = cap.get(0).unwrap();
-        scope_result.push_str(&resolved[last_scope_end..m.start()]);
-        let inner = cap.get(1).unwrap().as_str();
-
-        if inner.contains('?') && inner.contains(':') {
-            scope_result.push_str(&format!("**[Condition: {}]**", inner));
-        } else if let Some(var_inner) = inner.strip_prefix('?') {
-            if let Some(pipe_pos) = var_inner.find('|') {
-                scope_result.push_str(&format!("**[Variable: {}]**", &var_inner[..pipe_pos]));
-            } else {
-                scope_result.push_str(&format!("**[Variable: {}]**", var_inner));
-            }
-        } else if inner.find('|').is_some() {
-            scope_result.push_str(&format!("**[Format: {}]**", inner));
-        } else if inner.contains('.') || inner.chars().any(|c| c.is_uppercase()) {
-            scope_result.push_str(&format!("**[Scope: {}]**", inner));
-        } else {
-            scope_result.push_str(&format!("**[{}]**", inner));
-        }
-
-        last_scope_end = m.end();
-    }
-
-    scope_result.push_str(&resolved[last_scope_end..]);
-    resolved = scope_result;
+    let PreparedLocText {
+        text: resolved,
+        flag_tags,
+    } = prepare_loc_text(input, localization);
 
     let mut last_end = 0;
 
@@ -957,6 +1102,74 @@ mod tests {
             find_identifier_in_loc(line, pos_delim),
             None,
             "cursor past the closing $ must not resolve the key"
+        );
+    }
+
+    fn entry(key: &str, value: &str) -> LayeredValue<LocEntry> {
+        LayeredValue::new(LocEntry {
+            key: Arc::from(key),
+            value: value.to_string(),
+            range: Range {
+                start_line: 0,
+                start_col: 0,
+                end_line: 0,
+                end_col: 0,
+            },
+            path: Arc::from(""),
+            value_start_col: 0,
+            version: None,
+            version_range: None,
+        })
+    }
+
+    #[test]
+    fn test_plain_preview_shares_hover_normalization() {
+        let loc: DashMap<InternedStr, LayeredValue<LocEntry>> = DashMap::new();
+        loc.insert(Arc::from("SUB"), entry("SUB", "Inner §Gtext§!"));
+        let input = "$SUB$: Focus §Ygrants§! £armor [Root.GetName] @GER.\\nNext line";
+        let plain = plain_preview(input, Some(&loc), 200).unwrap();
+        assert_eq!(
+            plain,
+            "Inner text: Focus grants [Icon: armor] [Scope: Root.GetName] [Flag: GER]. Next line"
+        );
+        let rendered = paradox_to_markdown(input, Some(&loc), None);
+        assert!(rendered.starts_with("![preview](data:image/svg+xml;base64,"));
+        assert_eq!(plain_preview("abcdef", None, 3).as_deref(), Some("abc…"));
+        assert!(plain_preview("§Y§!", None, 20).is_none());
+    }
+
+    #[test]
+    fn test_loc_reference_kind_table() {
+        assert_eq!(loc_reference_kind("title"), Some(LocKeyKind::Strict));
+        assert_eq!(
+            loc_reference_kind("CUSTOM_TOOLTIP"),
+            Some(LocKeyKind::Strict)
+        );
+        assert_eq!(
+            loc_reference_kind("show_ideas_tooltip"),
+            Some(LocKeyKind::Broad)
+        );
+        assert_eq!(loc_reference_kind("name"), Some(LocKeyKind::Broad));
+        assert!(is_loc_reference_key("text"));
+        assert!(!is_loc_reference_key("tag"));
+    }
+
+    #[test]
+    fn test_localization_entry_markdown_is_single_display_lane() {
+        let loc: DashMap<InternedStr, LayeredValue<LocEntry>> = DashMap::new();
+        loc.insert(Arc::from("KEY"), entry("KEY", "Hello §Gworld§!"));
+        let markdown =
+            localization_entry_markdown("KEY", "Hello §Gworld§!", Some(&loc), None, &|_| None);
+        assert!(markdown.starts_with(
+            "### 🌐 Localization: KEY\n\n**Raw:** `Hello §Gworld§!`\n\n**Preview:**\n\n"
+        ));
+        assert!(markdown.contains("data:image/svg+xml;base64,"));
+        assert_eq!(
+            markdown,
+            format!(
+                "### 🌐 Localization: KEY\n\n{}",
+                localization_preview_body("Hello §Gworld§!", Some(&loc), None, &|_| None)
+            )
         );
     }
 }

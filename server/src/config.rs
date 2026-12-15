@@ -35,6 +35,11 @@ pub(crate) struct Config {
     styling_enabled_field: AtomicBool,
     cosmetic_loc_indent_field: AtomicBool,
     scope_validation_enabled_field: AtomicBool,
+    inlay_hint_idea_picture_prefix_field: AtomicBool,
+    inlay_hint_localization_previews_field: AtomicBool,
+    inlay_hint_missing_localization_field: AtomicBool,
+    inlay_hint_constant_values_field: AtomicBool,
+    inlay_hint_translation_reference_field: AtomicBool,
     log_level_field: AtomicU8,
     game_path_field: Arc<arc_swap::ArcSwap<Option<String>>>,
     dependency_mod_paths_field: Arc<arc_swap::ArcSwap<Vec<String>>>,
@@ -50,6 +55,11 @@ impl Config {
             styling_enabled_field: AtomicBool::new(true),
             cosmetic_loc_indent_field: AtomicBool::new(false),
             scope_validation_enabled_field: AtomicBool::new(false),
+            inlay_hint_idea_picture_prefix_field: AtomicBool::new(true),
+            inlay_hint_localization_previews_field: AtomicBool::new(true),
+            inlay_hint_missing_localization_field: AtomicBool::new(true),
+            inlay_hint_constant_values_field: AtomicBool::new(true),
+            inlay_hint_translation_reference_field: AtomicBool::new(true),
             log_level_field: AtomicU8::new(2), // default: INFO
             game_path_field: Arc::new(arc_swap::ArcSwap::from_pointee(None)),
             dependency_mod_paths_field: Arc::new(arc_swap::ArcSwap::from_pointee(Vec::new())),
@@ -91,6 +101,56 @@ impl Config {
 
     pub fn set_scope_validation_enabled(&self, value: bool) {
         self.scope_validation_enabled_field
+            .store(value, Ordering::Relaxed);
+    }
+
+    pub fn inlay_hint_idea_picture_prefix(&self) -> bool {
+        self.inlay_hint_idea_picture_prefix_field
+            .load(Ordering::Relaxed)
+    }
+
+    pub fn set_inlay_hint_idea_picture_prefix(&self, value: bool) {
+        self.inlay_hint_idea_picture_prefix_field
+            .store(value, Ordering::Relaxed);
+    }
+
+    pub fn inlay_hint_localization_previews(&self) -> bool {
+        self.inlay_hint_localization_previews_field
+            .load(Ordering::Relaxed)
+    }
+
+    pub fn set_inlay_hint_localization_previews(&self, value: bool) {
+        self.inlay_hint_localization_previews_field
+            .store(value, Ordering::Relaxed);
+    }
+
+    pub fn inlay_hint_missing_localization(&self) -> bool {
+        self.inlay_hint_missing_localization_field
+            .load(Ordering::Relaxed)
+    }
+
+    pub fn set_inlay_hint_missing_localization(&self, value: bool) {
+        self.inlay_hint_missing_localization_field
+            .store(value, Ordering::Relaxed);
+    }
+
+    pub fn inlay_hint_constant_values(&self) -> bool {
+        self.inlay_hint_constant_values_field
+            .load(Ordering::Relaxed)
+    }
+
+    pub fn set_inlay_hint_constant_values(&self, value: bool) {
+        self.inlay_hint_constant_values_field
+            .store(value, Ordering::Relaxed);
+    }
+
+    pub fn inlay_hint_translation_reference(&self) -> bool {
+        self.inlay_hint_translation_reference_field
+            .load(Ordering::Relaxed)
+    }
+
+    pub fn set_inlay_hint_translation_reference(&self, value: bool) {
+        self.inlay_hint_translation_reference_field
             .store(value, Ordering::Relaxed);
     }
 

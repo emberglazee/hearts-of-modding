@@ -707,6 +707,24 @@ export async function activate(context: ExtensionContext) {
                 }
             })
         }
+        if (e.affectsConfiguration('hoi4.inlayHints')) {
+            // The server reads these nested under `hoi4.inlayHints` and asks
+            // the client to refresh inlay hints after applying them.
+            const inlay = workspace.getConfiguration('hoi4.inlayHints')
+            client.sendNotification('workspace/didChangeConfiguration', {
+                settings: {
+                    hoi4: {
+                        inlayHints: {
+                            ideaPicturePrefix: inlay.get('ideaPicturePrefix'),
+                            localizationPreviews: inlay.get('localizationPreviews'),
+                            missingLocalization: inlay.get('missingLocalization'),
+                            constantValues: inlay.get('constantValues'),
+                            translationReference: inlay.get('translationReference')
+                        }
+                    }
+                }
+            })
+        }
     }))
 }
 
@@ -866,7 +884,12 @@ async function startServerInner(context: ExtensionContext, statusBarItem: Status
             scopeValidationEnabled: workspace.getConfiguration('hoi4.validator').get('scopeValidationEnabled'),
             stylingEnabled: workspace.getConfiguration('hoi4.styling').get('enabled'),
             cosmeticLocIndent: workspace.getConfiguration('hoi4.styling').get('cosmeticLocalizationIndentation'),
-            logLevel: workspace.getConfiguration('hoi4').get('logLevel')
+            logLevel: workspace.getConfiguration('hoi4').get('logLevel'),
+            inlayHintsIdeaPicturePrefix: workspace.getConfiguration('hoi4.inlayHints').get('ideaPicturePrefix'),
+            inlayHintsLocalizationPreviews: workspace.getConfiguration('hoi4.inlayHints').get('localizationPreviews'),
+            inlayHintsMissingLocalization: workspace.getConfiguration('hoi4.inlayHints').get('missingLocalization'),
+            inlayHintsConstantValues: workspace.getConfiguration('hoi4.inlayHints').get('constantValues'),
+            inlayHintsTranslationReference: workspace.getConfiguration('hoi4.inlayHints').get('translationReference')
         }
     }
 

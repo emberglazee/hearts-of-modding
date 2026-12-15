@@ -139,6 +139,36 @@ impl LanguageServer for Backend {
                 self.config
                     .set_log_level(crate::log_level::LogLevel::from_setting(level_str));
             }
+            if let Some(enabled) = options
+                .get("inlayHintsIdeaPicturePrefix")
+                .and_then(|v| v.as_bool())
+            {
+                self.config.set_inlay_hint_idea_picture_prefix(enabled);
+            }
+            if let Some(enabled) = options
+                .get("inlayHintsLocalizationPreviews")
+                .and_then(|v| v.as_bool())
+            {
+                self.config.set_inlay_hint_localization_previews(enabled);
+            }
+            if let Some(enabled) = options
+                .get("inlayHintsMissingLocalization")
+                .and_then(|v| v.as_bool())
+            {
+                self.config.set_inlay_hint_missing_localization(enabled);
+            }
+            if let Some(enabled) = options
+                .get("inlayHintsConstantValues")
+                .and_then(|v| v.as_bool())
+            {
+                self.config.set_inlay_hint_constant_values(enabled);
+            }
+            if let Some(enabled) = options
+                .get("inlayHintsTranslationReference")
+                .and_then(|v| v.as_bool())
+            {
+                self.config.set_inlay_hint_translation_reference(enabled);
+            }
             if let Some(dep_paths) = options.get("dependencyModPaths").and_then(|v| v.as_array()) {
                 let mut paths = Vec::new();
                 for val in dep_paths {
@@ -657,6 +687,7 @@ impl LanguageServer for Backend {
 
     async fn did_change_configuration(&self, params: DidChangeConfigurationParams) {
         let _guard = self.processing_guard();
+        let mut inlay_hints_changed = false;
         if let Some(settings) = params.settings.as_object() {
             if let Some(hoi4) = settings.get("hoi4").and_then(|v| v.as_object()) {
                 if let Some(validator) = hoi4.get("validator").and_then(|v| v.as_object()) {
@@ -741,12 +772,56 @@ impl LanguageServer for Backend {
                     self.config
                         .set_log_level(crate::log_level::LogLevel::from_setting(level_str));
                 }
+                if let Some(inlay) = hoi4.get("inlayHints").and_then(|v| v.as_object()) {
+                    // Per-provider inlay hint toggles. The payload nests under
+                    // `hoi4.inlayHints`, matching the client arm; follow it
+                    // with a refresh request so open editors repaint at once.
+                    if let Some(enabled) = inlay.get("ideaPicturePrefix").and_then(|v| v.as_bool())
+                    {
+                        self.config.set_inlay_hint_idea_picture_prefix(enabled);
+                        inlay_hints_changed = true;
+                    }
+                    if let Some(enabled) =
+                        inlay.get("localizationPreviews").and_then(|v| v.as_bool())
+                    {
+                        self.config.set_inlay_hint_localization_previews(enabled);
+                        inlay_hints_changed = true;
+                    }
+                    if let Some(enabled) =
+                        inlay.get("missingLocalization").and_then(|v| v.as_bool())
+                    {
+                        self.config.set_inlay_hint_missing_localization(enabled);
+                        inlay_hints_changed = true;
+                    }
+                    if let Some(enabled) = inlay.get("constantValues").and_then(|v| v.as_bool()) {
+                        self.config.set_inlay_hint_constant_values(enabled);
+                        inlay_hints_changed = true;
+                    }
+                    if let Some(enabled) =
+                        inlay.get("translationReference").and_then(|v| v.as_bool())
+                    {
+                        self.config.set_inlay_hint_translation_reference(enabled);
+                        inlay_hints_changed = true;
+                    }
+                }
                 // Re-validate all documents
                 for entry in self.documents.iter() {
                     if let Ok(uri) = entry.key().parse::<Uri>() {
                         self.validate_document(uri).await;
                     }
                 }
+            }
+        }
+        if inlay_hints_changed {
+            // VS Code re-requests inlay hints only when told to; without this
+            // a toggled provider kept its old hints until the next edit.
+            if let Err(e) = self.client.inlay_hint_refresh().await {
+                self.client
+                    .log_message(
+                        MessageType::WARNING,
+                        format!("Failed to refresh inlay hints: {e}"),
+                    )
+                    .await;
             }
         }
     }
@@ -1304,26 +1379,80 @@ impl LanguageServer for Backend {
         }
     }
 
-    /// Inlay hints: the implicit `GFX_idea_` prefix on idea pictures.
-    ///
-    /// Only an ideas document has an implicit sprite prefix, so every other
-    /// file answers with no hints before any parsing.
+    /// Inlay hints: the implicit `GFX_idea_` prefix on idea pictures, the
+    /// resolved localization text (or `missing loc`) after loc-key values,
+    /// file-local `@name` constant values, and the English reference text in
+    /// non-English localization files. Each provider has its own setting.
     async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
         let _guard = self.processing_guard();
         let uri = params.text_document.uri.to_string();
-        if !self
-            .file_category_names(&uri)
-            .iter()
-            .any(|c| c.eq_ignore_ascii_case("Ideas"))
-        {
+        if uri.ends_with(".yml") {
+            if !self.config.inlay_hint_translation_reference() {
+                return Ok(None);
+            }
+            let Some(content) = self.documents.get(&uri) else {
+                return Ok(None);
+            };
+            let color_map = crate::utils::loc_preview::build_color_map(&self.scanner_data);
+            let hints = crate::lsp::inlay_hint_handler::translation_reference_hints(
+                content.as_str(),
+                &self.scanner_data.localization,
+                Some(&color_map),
+                &params.range,
+            );
+            return Ok((!hints.is_empty()).then_some(hints));
+        }
+        if self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri)) {
             return Ok(None);
         }
-        match self.get_or_parse_ast(&uri).await {
-            Some((script, _)) => Ok(Some(
-                crate::lsp::inlay_hint_handler::idea_picture_prefix_hints(&script, &params.range),
-            )),
-            _ => Ok(None),
+        let Some((script, _)) = self.get_or_parse_ast(&uri).await else {
+            return Ok(None);
+        };
+        let uri_lower = uri.to_ascii_lowercase();
+        // Artifact files use `name`/`text` for sprites and widgets rather than
+        // loc keys; scripted_localisation uses `name`/`text` for defined_text
+        // identifiers. Both match the HOM005 gates.
+        let is_artifact_file = uri_lower.ends_with(".gfx")
+            || uri_lower.ends_with(".gui")
+            || uri_lower.ends_with(".asset");
+        let is_scripted_localisation = uri_lower.contains("/common/scripted_localisation/");
+        let mut hints = Vec::new();
+        if self.config.inlay_hint_idea_picture_prefix()
+            && self
+                .file_category_names(&uri)
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case("Ideas"))
+        {
+            hints.extend(crate::lsp::inlay_hint_handler::idea_picture_prefix_hints(
+                &script,
+                &params.range,
+            ));
         }
+        let previews = self.config.inlay_hint_localization_previews();
+        let missing = self.config.inlay_hint_missing_localization();
+        if !is_artifact_file && (previews || missing) {
+            // The rendered tooltip needs the colour map the hover uses; build
+            // it only when previews (not just missing-loc labels) are enabled.
+            let color_map =
+                previews.then(|| crate::utils::loc_preview::build_color_map(&self.scanner_data));
+            hints.extend(crate::lsp::inlay_hint_handler::localization_hints(
+                &script,
+                &self.scanner_data.localization,
+                color_map.as_ref(),
+                &params.range,
+                previews,
+                missing,
+                is_scripted_localisation,
+            ));
+        }
+        if self.config.inlay_hint_constant_values() {
+            hints.extend(crate::lsp::inlay_hint_handler::constant_value_hints(
+                &script,
+                &params.range,
+            ));
+        }
+        crate::lsp::inlay_hint_handler::sort_hints(&mut hints);
+        Ok((!hints.is_empty()).then_some(hints))
     }
 
     /// Folding ranges from the live buffer text: brace blocks, comment runs,

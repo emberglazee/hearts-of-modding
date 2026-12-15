@@ -19,6 +19,12 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Parameter hints while editing documented blocks.** Inside a block such as `set_variable` or `add_to_variable` the editor lists the block's documented parameters and highlights the one being edited, with each parameter's type, flags and description; event, focus and decision definitions show their fields the same way. Blocks with very large parameter lists leave room to the completion list instead.
 
+- **Localization previews beside localization keys in script files.** Values of localization-bearing keys such as `title`, `desc`, `name` and `tooltip` show the resolved English text after the value, and the hint's tooltip shows the same Raw value and rendered Preview as the hover on the key; a key with no entry for a strictly localization-typed field shows `missing loc`.
+
+- **File-local `@name` constants show their value at each use.** A constant like `@SPE_BASE = 10` renders `= 10` after every use in the same file, and non-English localization files show the English text beside each key so translators never need to switch files.
+
+- **Inlay hints are individually toggleable.** `hoi4.inlayHints.ideaPicturePrefix`, `hoi4.inlayHints.localizationPreviews`, `hoi4.inlayHints.missingLocalization`, `hoi4.inlayHints.constantValues` and `hoi4.inlayHints.translationReference` switch each hint family on or off and apply immediately.
+
 ### 🩹 Fixed
 
 - **A state category, resource or building name that differs from its definition only in letter case now shows a HINT (HOM5020) instead of an unknown-name warning.** The game accepts any casing, and the hint names the definition's spelling with a quick fix to adopt it.

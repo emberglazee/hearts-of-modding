@@ -56,7 +56,10 @@ impl Backend {
                         && byte_position.character >= entry.range.start_col
                         && byte_position.character <= entry.range.end_col
                     {
-                        let mut hover_text = format!("### 🌐 Localization: {}\n\n", entry.key);
+                        let mut hover_text = format!(
+                            "{}\n\n",
+                            crate::utils::loc_preview::localization_heading(&entry.key)
+                        );
 
                         // Add achievement context
                         let achievements = &self.scanner_data.achievements;
@@ -96,9 +99,7 @@ impl Backend {
                             }
                         }
 
-                        hover_text.push_str(&format!("**Raw:** `{}`\n\n", entry.value));
-                        hover_text.push_str("**Preview:**\n\n");
-                        hover_text.push_str(&paradox_to_markdown_with_flags(
+                        hover_text.push_str(&crate::utils::loc_preview::localization_preview_body(
                             &entry.value,
                             Some(global_loc),
                             Some(&color_map),
@@ -1056,10 +1057,13 @@ impl Backend {
                         .map(|e| e.value().resolve().clone());
 
                     if let Some(e) = entry {
-                        let mut text = format!("### 🌐 Localization: {}\n\n", e.key);
-                        text.push_str(&format!("**Raw:** `{}`\n\n", e.value));
-                        text.push_str("**Preview:**\n\n");
-                        text.push_str(&paradox_to_markdown(&e.value, Some(loc), Some(&color_map)));
+                        let text = crate::utils::loc_preview::localization_entry_markdown(
+                            &e.key,
+                            &e.value,
+                            Some(loc),
+                            Some(&color_map),
+                            &|_| None,
+                        );
                         push_section(&mut hover_text, &text);
                     } else {
                         // Check scripted triggers

@@ -17,6 +17,33 @@ use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, NumberOrString}
 /// identifier as "missing localization key" is a false positive.
 pub(crate) struct LocalizationRule;
 
+/// True when an unquoted value reads as a literal rather than a loc key:
+/// whitespace, empty, all-numeric, or a capitalized non-all-caps word with no
+/// `_` or `.` (a person/place name).
+///
+/// Shared by HOM005 and the `missing loc` inlay hint so the diagnostic and the
+/// hint never disagree about what looks like a localization key. The casing
+/// test must NOT be applied to key-shaped values: `TAG_snake_case` and
+/// `TAG.1.title` identifiers start with an uppercase tag while containing
+/// lowercase, and suppressing them silenced the majority of standard mod keys
+/// (measured: 21.4k of 22.5k bare values across vanilla are underscore- or
+/// dot-shaped keys, vs 1.1k literal names).
+pub(crate) fn looks_like_literal_value(val: &str) -> bool {
+    if val.contains(' ') || val.is_empty() || val.chars().all(|c| c.is_numeric()) {
+        return true;
+    }
+    if !val.contains('_')
+        && !val.contains('.')
+        && val.chars().next().is_some_and(|c| c.is_uppercase())
+    {
+        let all_caps = val.chars().all(|c| !c.is_lowercase());
+        if !all_caps {
+            return true;
+        }
+    }
+    false
+}
+
 impl ValidationRule for LocalizationRule {
     fn check_assignment(
         &self,
@@ -81,31 +108,7 @@ impl ValidationRule for LocalizationRule {
             return;
         };
 
-        let mut should_flag = true;
-
-        // 1. Basic heuristics: space, empty, all-numeric → literal
-        if val.contains(' ') || val.is_empty() || val.chars().all(|c| c.is_numeric()) {
-            should_flag = false;
-        }
-
-        // 2. Casing heuristic: starts with uppercase but isn't all-caps →
-        //    likely a literal word ("John", "Margaret"). NEVER applied to
-        //    key-shaped values: TAG_snake_case and TAG.1.title identifiers
-        //    routinely start with the uppercase country tag while containing
-        //    lowercase, so suppressing them silenced HOM005 for the majority
-        //    of standard mod localization references (measured: 21.4k of
-        //    22.5k suppressed bare values across vanilla are underscore- or
-        //    dot-shaped keys, vs 1.1k literal person/place names).
-        if should_flag
-            && !val.contains('_')
-            && !val.contains('.')
-            && val.chars().next().is_some_and(|c| c.is_uppercase())
-        {
-            let all_caps = val.chars().all(|c| !c.is_lowercase());
-            if !all_caps {
-                should_flag = false;
-            }
-        }
+        let mut should_flag = !looks_like_literal_value(val);
 
         // 3. Comment suppression (# ignore on same line)
         if should_flag {
