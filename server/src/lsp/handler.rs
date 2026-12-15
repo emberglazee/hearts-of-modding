@@ -10,6 +10,7 @@ use crate::backend::Backend;
 use crate::data::entity_lookup;
 use crate::lsp::call_hierarchy;
 use crate::lsp::document_highlight_handler;
+use crate::lsp::document_link_handler;
 use crate::lsp::document_symbols;
 use crate::lsp::folding_range_handler;
 use crate::lsp::rename;
@@ -219,6 +220,10 @@ impl LanguageServer for Backend {
                 }),
                 document_symbol_provider: Some(OneOf::Left(true)),
                 document_highlight_provider: Some(OneOf::Left(true)),
+                document_link_provider: Some(DocumentLinkOptions {
+                    resolve_provider: Some(false),
+                    work_done_progress_options: WorkDoneProgressOptions::default(),
+                }),
                 workspace_symbol_provider: Some(OneOf::Left(true)),
                 call_hierarchy_provider: Some(CallHierarchyServerCapability::Simple(true)),
                 inlay_hint_provider: Some(OneOf::Left(true)),
@@ -1625,6 +1630,49 @@ impl LanguageServer for Backend {
             Some((script, _)) => Ok(document_highlight_handler::script_highlights(
                 &script, position,
             )),
+            None => Ok(None),
+        }
+    }
+
+    /// Document links: localization keys in script values and `$KEY$`
+    /// placeholders, sprite references, and texture paths that resolve to
+    /// files on disk. `resolve_provider` is false, so every link carries its
+    /// final target.
+    async fn document_link(&self, params: DocumentLinkParams) -> Result<Option<Vec<DocumentLink>>> {
+        let _guard = self.processing_guard();
+        let uri = params.text_document.uri.to_string();
+        if self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri)) {
+            return Ok(None);
+        }
+        let roots: Vec<std::path::PathBuf> = self.workspace_roots.load().as_ref().clone();
+        let current_path: Option<std::path::PathBuf> = uri
+            .parse::<Uri>()
+            .ok()
+            .and_then(|parsed| parsed.to_file_path().map(|p| p.into_owned()))
+            .map(|p| p.canonicalize().unwrap_or(p));
+        if uri.ends_with(".yml") {
+            let Some(content) = self.documents.get(&uri) else {
+                return Ok(None);
+            };
+            let index = document_link_handler::LinkIndex {
+                localization: &self.scanner_data.localization,
+                sprites: &self.scanner_data.sprites,
+                roots: &roots,
+                current_path: current_path.as_deref(),
+            };
+            let links = document_link_handler::loc_links(content.as_str(), &index);
+            return Ok(links);
+        }
+        match self.get_or_parse_ast(&uri).await {
+            Some((script, _)) => {
+                let index = document_link_handler::LinkIndex {
+                    localization: &self.scanner_data.localization,
+                    sprites: &self.scanner_data.sprites,
+                    roots: &roots,
+                    current_path: current_path.as_deref(),
+                };
+                Ok(document_link_handler::script_links(&script, &index))
+            }
             None => Ok(None),
         }
     }

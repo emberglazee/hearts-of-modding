@@ -12,8 +12,8 @@
 //! highlighting behaviour. Line-data files only ever use the TEXT fallback.
 
 use crate::lsp::text_scan::{
-    LineOffsets, LocEntrySpans, Span, identifier_spans, loc_entry_on_line, quoted_inner,
-    scan_lexical, strip_bom, token_at,
+    LineOffsets, Span, collect_loc_data, identifier_spans, quoted_inner, scan_lexical, strip_bom,
+    token_at,
 };
 use crate::parser::ast;
 use crate::utils::lsp_convert::{RangeMapper, to_byte_position};
@@ -183,54 +183,6 @@ pub(crate) fn script_highlights(
 
 // ── Localization ──────────────────────────────────────────────────────────
 
-struct LocRef {
-    /// Key name inside the `$...$` sigils.
-    name: Span,
-    /// The whole `$KEY$` placeholder, for cursor hit-testing.
-    full: Span,
-}
-
-fn collect_placeholder_refs(inner: &str, base: usize, out: &mut Vec<LocRef>) {
-    let bytes = inner.as_bytes();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == b'$' {
-            let Some(rel) = bytes[i + 1..].iter().position(|&b| b == b'$') else {
-                break;
-            };
-            let close = i + 1 + rel;
-            if close > i + 1 {
-                out.push(LocRef {
-                    name: (base + i + 1, base + close),
-                    full: (base + i, base + close + 1),
-                });
-            }
-            i = close + 1;
-        } else {
-            i += 1;
-        }
-    }
-}
-
-fn collect_loc_data(clean: &str) -> (Vec<LocEntrySpans>, Vec<LocRef>) {
-    let offsets = LineOffsets::new(clean);
-    let mut entries = Vec::new();
-    let mut refs = Vec::new();
-    for (i, line) in clean.lines().enumerate() {
-        let base = offsets.line_start(i);
-        let Some(entry) = loc_entry_on_line(line, base) else {
-            continue;
-        };
-        if let Some((is, ie)) = entry.inner {
-            if let Some(inner_text) = clean.get(is..ie) {
-                collect_placeholder_refs(inner_text, is, &mut refs);
-            }
-        }
-        entries.push(entry);
-    }
-    (entries, refs)
-}
-
 /// Document highlights for a localization file (`hoi4-localisation`).
 pub(crate) fn loc_highlights(text: &str, position: Position) -> Option<Vec<DocumentHighlight>> {
     let (clean, shift) = strip_bom(text);
@@ -243,7 +195,9 @@ pub(crate) fn loc_highlights(text: &str, position: Position) -> Option<Vec<Docum
     let cursor = offsets.offset(byte_pos.line, byte_pos.character);
     let clean_cursor = cursor.checked_sub(shift)?;
 
-    let (entries, refs) = collect_loc_data(clean);
+    let data = collect_loc_data(clean);
+    let entries = &data.entries;
+    let refs = &data.refs;
     let to_orig = |span: Span| (span.0 + shift, span.1 + shift);
 
     let ref_hit = refs
@@ -258,12 +212,12 @@ pub(crate) fn loc_highlights(text: &str, position: Position) -> Option<Vec<Docum
     let mut items: Vec<(Span, DocumentHighlightKind)> = Vec::new();
     if let Some(symbol_span) = ref_hit.or(key_hit) {
         let symbol = clean.get(symbol_span.0..symbol_span.1)?;
-        for entry in &entries {
+        for entry in entries {
             if clean.get(entry.key.0..entry.key.1) == Some(symbol) {
                 items.push((to_orig(entry.key), DocumentHighlightKind::WRITE));
             }
         }
-        for reference in &refs {
+        for reference in refs {
             if clean.get(reference.name.0..reference.name.1) == Some(symbol) {
                 items.push((to_orig(reference.name), DocumentHighlightKind::READ));
             }

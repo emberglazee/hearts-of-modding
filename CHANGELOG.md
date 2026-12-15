@@ -15,6 +15,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Occurrences of the symbol under the cursor are highlighted in the current file.** In script files the same key, value, quoted string or number lights up throughout the file, with assignment keys marked as writes and comparison operands as reads; localization files match a loc key with its `$KEY$` references, and map CSV files match identical cells.
 
+- **Document links for localization keys, sprites and textures.** Values of localization-bearing keys such as `title`, `desc`, `name`, `tooltip` and `*_tooltip` jump to the loc file defining the key, `$KEY$` placeholders in localization values jump to their definition, sprite references jump to their `.gfx` definition and `texturefile` paths jump to the image file.
+
 ### 🩹 Fixed
 
 - **A state category, resource or building name that differs from its definition only in letter case now shows a HINT (HOM5020) instead of an unknown-name warning.** The game accepts any casing, and the hint names the definition's spelling with a quick fix to adopt it.

@@ -324,6 +324,69 @@ pub(crate) fn loc_entry_on_line(line: &str, base: usize) -> Option<LocEntrySpans
     })
 }
 
+// ── Localization placeholders ─────────────────────────────────────────────
+
+/// A `$NAME$` reference inside a localization value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LocPlaceholder {
+    /// Key name inside the `$...$` sigils.
+    pub name: Span,
+    /// The whole `$NAME$` placeholder, for cursor hit-testing.
+    pub full: Span,
+}
+
+/// Parse `$NAME$` references out of a localization value interior starting at
+/// byte offset `base`.
+pub(crate) fn collect_placeholder_refs(inner: &str, base: usize, out: &mut Vec<LocPlaceholder>) {
+    let bytes = inner.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'$' {
+            let Some(rel) = bytes[i + 1..].iter().position(|&b| b == b'$') else {
+                break;
+            };
+            let close = i + 1 + rel;
+            if close > i + 1 {
+                out.push(LocPlaceholder {
+                    name: (base + i + 1, base + close),
+                    full: (base + i, base + close + 1),
+                });
+            }
+            i = close + 1;
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// Parsed entries and `$NAME$` references of a localization file in clean
+/// (BOM-stripped) coordinates.
+pub(crate) struct LocFileData {
+    pub entries: Vec<LocEntrySpans>,
+    pub refs: Vec<LocPlaceholder>,
+}
+
+pub(crate) fn collect_loc_data(clean: &str) -> LocFileData {
+    let offsets = LineOffsets::new(clean);
+    let mut data = LocFileData {
+        entries: Vec::new(),
+        refs: Vec::new(),
+    };
+    for (i, line) in clean.lines().enumerate() {
+        let base = offsets.line_start(i);
+        let Some(entry) = loc_entry_on_line(line, base) else {
+            continue;
+        };
+        if let Some((is, ie)) = entry.inner {
+            if let Some(inner_text) = clean.get(is..ie) {
+                collect_placeholder_refs(inner_text, is, &mut data.refs);
+            }
+        }
+        data.entries.push(entry);
+    }
+    data
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,5 +413,15 @@ mod tests {
     #[test]
     fn identifier_spans_are_maximal_runs() {
         assert_eq!(identifier_spans("a = { b:2 }"), vec![(0, 1), (6, 9)]);
+    }
+
+    #[test]
+    fn collect_loc_data_finds_entries_and_placeholders() {
+        let data = collect_loc_data("l_english:\n KEY: \"Uses $OTHER$ here\"\n");
+        assert_eq!(data.entries.len(), 1);
+        assert_eq!(data.entries[0].key, (12, 15));
+        assert_eq!(data.refs.len(), 1);
+        assert_eq!(data.refs[0].name, (24, 29));
+        assert_eq!(data.refs[0].full, (23, 30));
     }
 }
