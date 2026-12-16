@@ -5,37 +5,43 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 | ℹ️ | If the last version here is not released yet, it's still in development. |
 |----|:-------------------------------------------------------------------------|
 
-## [v0.36.0] - 2026-12-15
+## [v0.36.0] - 2026-12-16
 
 ### ✨ Added
 
-- **Code folding for script, localization and map CSV files.** Braces fold a block while keeping its closing brace visible, runs of two or more comments fold as comments, and `###` section banners fold through the next banner. Localization files also fold the whole language block under the `l_<language>:` line.
+- **Code folding for script, localization and map CSV files.**
 
-- **Expand Selection (Shift+Alt+Right/Left Arrow) now follows the mod file structure.** In script files it grows from the word under the cursor to its `key = value` entry, the block body, the whole block and each enclosing definition; localization files step through the entry, the quoted value and the language block; map CSV files step through cells and lines.
+- **Expand Selection (Shift+Alt+Right/Left Arrow) now follows the mod file structure.**
 
-- **Occurrences of the symbol under the cursor are highlighted in the current file.** In script files the same key, value, quoted string or number lights up throughout the file, with assignment keys marked as writes and comparison operands as reads; localization files match a loc key with its `$KEY$` references, and map CSV files match identical cells.
+- **Occurrences of the symbol under the cursor are highlighted in the current file.**
 
-- **Document links for localization keys, sprites and textures.** Values of localization-bearing keys such as `title`, `desc`, `name`, `tooltip` and `*_tooltip` jump to the loc file defining the key, `$KEY$` placeholders in localization values jump to their definition, sprite references jump to their `.gfx` definition and `texturefile` paths jump to the image file.
+- **Document links for localization keys, sprites and textures.**
 
-- **Parameter hints while editing documented blocks.** Inside a block such as `set_variable` or `add_to_variable` the editor lists the block's documented parameters and highlights the one being edited, with each parameter's type, flags and description; event, focus and decision definitions show their fields the same way. Blocks with very large parameter lists leave room to the completion list instead.
+- **Parameter hints while editing documented blocks.**
 
-- **Localization previews beside localization keys in script files.** Values of localization-bearing keys such as `title`, `desc`, `name` and `tooltip` show the resolved English text after the value, and the hint's tooltip shows the same Raw value and rendered Preview as the hover on the key; a key with no entry for a strictly localization-typed field shows `missing loc`.
+- **Localization previews beside localization keys in script files.**
 
-- **File-local `@name` constants show their value at each use.** A constant like `@SPE_BASE = 10` renders `= 10` after every use in the same file, and non-English localization files show the English text beside each key so translators never need to switch files.
+- **File-local `@name` constants show their value at each use.**
 
 - **Inlay hints are individually toggleable.** `hoi4.inlayHints.ideaPicturePrefix`, `hoi4.inlayHints.localizationPreviews`, `hoi4.inlayHints.missingLocalization`, `hoi4.inlayHints.constantValues` and `hoi4.inlayHints.translationReference` switch each hint family on or off and apply immediately.
+
+- **Ideology definitions are now validated, hovered and completed.**
+
+- **Ideology fields highlight and describe themselves.** Keys such as `color`, `war_impact_on_world_tension` and the `ai_*` flags show as documented fields with hover text, and the missing rule, modifier-block, sub-ideology and AI keys now highlight instead of staying plain text.
 
 ### 🩹 Fixed
 
 - **Hovering a sprite no longer repeats its definition location.** Hover tooltips show definition locations as workspace-relative `path:line` links like the document link tooltips, and the sprite hover leaves the location to the link tooltip instead of printing it twice.
 
-- **A state category, resource or building name that differs from its definition only in letter case now shows a HINT (HOM5020) instead of an unknown-name warning.** The game accepts any casing, and the hint names the definition's spelling with a quick fix to adopt it.
+- **A state category, resource or building name that differs from its definition only in letter case now shows a HINT (HOM5020) instead of an unknown-name warning.**
 
-- **The dynamic country tag warnings no longer share their codes with the state category and resource checks.** They are HOM4007 and HOM4008.
+- **The dynamic country tag warnings no longer share their codes with the state category and resource checks (HOM4007, HOM4008).**
 
 - **The `limit` inside `set_state_province_controller` is now checked on the old controller of each province.** Country triggers in it, such as `is_ally_with`, no longer report HOM004 when the effect is called from a state.
 
 - **A per-character trigger iterator now checks its body on the character it iterates.** Character triggers such as `has_scientist_level` no longer report HOM004 inside `any_scientist`, `any_active_scientist` and the `all_*` variants.
+
+- **`can_guarantee_other_ideologies` inside an ideology's `rules` block no longer reports HOM004.** The whole `rules` block is treated as a modifier bag like an idea's `rule` block.
 
 ## [v0.35.0] - 2026-12-14
 

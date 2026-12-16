@@ -82,6 +82,17 @@ pub const BROKEN_EVENT_REFERENCE: &str = "HOM3022";
 /// engine-side severity is pending an empirical probe-mod verdict.
 pub const INVALID_RULING_PARTY: &str = "HOM3023";
 
+// ── Ideology definition validation (HOM3024–HOM3027) ──
+/// Unknown key inside an ideology's `rules = { ... }` block.
+pub const UNKNOWN_IDEOLOGY_RULE: &str = "HOM3024";
+/// Unknown modifier key inside `modifiers = { }`, `faction_modifiers = { }`,
+/// or a nested modifier block (`hidden_modifier = { ... }`).
+pub const UNKNOWN_IDEOLOGY_MODIFIER: &str = "HOM3025";
+/// Unknown key inside a sub-ideology block under `types = { ... }`.
+pub const UNKNOWN_SUB_IDEOLOGY_KEY: &str = "HOM3026";
+/// Non-boolean ideology rule value or non-numeric modifier value.
+pub const INVALID_IDEOLOGY_VALUE: &str = "HOM3027";
+
 pub const PORTRAIT_UNKNOWN_GFX: &str = "HOM4001";
 pub const UNKNOWN_COUNTRY_METADATA_GFX: &str = "HOM4002";
 pub const IDEA_PICTURE_NOT_FOUND: &str = "HOM4003";

@@ -439,6 +439,15 @@ pub fn lookup_entity(key: &str) -> Option<&'static HOI4Entity> {
     None
 }
 
+/// Look up a modifier by key, case-insensitively. Unlike [`lookup_entity`],
+/// this consults only the `modifiers` table — a trigger or effect sharing the
+/// name is not a modifier. Used by ideology modifier validation.
+pub fn lookup_modifier(key: &str) -> Option<&'static HOI4Entity> {
+    DATA.modifiers
+        .get(key)
+        .or_else(|| DATA.modifiers.get(&key.to_ascii_lowercase()))
+}
+
 /// Look up a declarative definition-block schema by key, case-insensitively.
 ///
 /// DB keys are lowercase in the JSON; HOI4 files can write them in any case.

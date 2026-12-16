@@ -1583,9 +1583,11 @@ impl ScopeStack {
         // 6. Modifier application blocks → ModifierBag (validation skipped).
         // Covers the plural/plural-suffixed forms (`modifiers`, `unit_modifiers`),
         // the singular containers used by ideas and characters — `modifier`,
-        // `targeted_modifier`, `research_bonus` — and the idea `rule` block,
-        // whose entries are declarative permissions
+        // `targeted_modifier`, `research_bonus` — the idea `rule` block and the
+        // ideology `rules` block, whose entries are declarative permissions
         // (`can_guarantee_other_ideologies`) rather than scoped triggers.
+        // `rules` is narrowed to ideology files (`is_ideology_uri`) so any
+        // unrelated `rules` block elsewhere keeps ordinary scope checking.
         // Their entries are modifier keys and equipment/research categories, not
         // triggers: validating `armor = 0.15` as a trigger against the enclosing
         // Idea scope is a category error (modifiers have no runtime scope).
@@ -1606,6 +1608,7 @@ impl ScopeStack {
             || lower_key == "research_bonus"
             || crate::data::hoi4_data::is_equipment_bonus_container_keys(key, ctx.parent_key)
             || lower_key == "rule"
+            || (lower_key == "rules" && crate::data::ideology_schema::is_ideology_uri(ctx.uri))
         {
             return (Scope::ModifierBag, true);
         }

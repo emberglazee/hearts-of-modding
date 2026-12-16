@@ -2,6 +2,7 @@ use crate::Backend;
 use crate::parser::ast;
 use crate::parser::loc_parser;
 use crate::parser::parser;
+use crate::scanner::ideology_scanner::IdeologyModifierEntry;
 use crate::scope::scope;
 use crate::utils::loc_preview::paradox_to_markdown;
 use crate::utils::loc_preview::paradox_to_markdown_with_flags;
@@ -997,6 +998,14 @@ impl Backend {
                             &mut hover_text,
                             &format!("### ⚡ Effect: {}\n\n{}", entity.name, entity.description),
                         );
+                    } else if context_key_lower.as_deref() == Some("rules")
+                        && let Some(description) =
+                            crate::data::ideology_schema::ideology_rule_description(&identifier)
+                    {
+                        push_section(
+                            &mut hover_text,
+                            &format!("### 🗳️ Ideology rule: `{}`\n\n{}", identifier, description),
+                        );
                     } else if let Some(entity) = crate::MODIFIERS.get(identifier.as_str()) {
                         let mut m_text =
                             format!("### 📊 Modifier: {}\n\n{}", entity.name, entity.description);
@@ -1130,33 +1139,76 @@ impl Backend {
                     // Check ideologies
                     let id_map = &self.scanner_data.ideologies;
                     if let Some(ideology) = id_map.get(identifier.as_str()) {
-                        push_section(
-                            &mut hover_text,
-                            &format!(
-                                "### 🗳️ Ideology: {}\n\nDefined in: {}\n\nSub-ideologies: {}",
-                                ideology.name,
-                                self.location_link(
-                                    &ideology.path,
-                                    Some(ideology.range.start_line + 1)
-                                ),
-                                ideology.sub_ideologies.join(", ")
-                            ),
+                        let mut ideology_text = format!(
+                            "### 🗳️ Ideology: {}\n\nDefined in: {}\n\nSub-ideologies: {}",
+                            ideology.name,
+                            self.location_link(&ideology.path, Some(ideology.range.start_line + 1)),
+                            ideology.sub_ideologies.join(", ")
                         );
+                        if !ideology.rules.is_empty() {
+                            let rules = ideology
+                                .rules
+                                .iter()
+                                .map(|r| match &r.value {
+                                    Some(v) => format!("{} = {}", r.name, v),
+                                    None => r.name.clone(),
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            ideology_text.push_str(&format!("\n\n**Rules:** {}", rules));
+                        }
+                        if !ideology.modifiers.is_empty() {
+                            ideology_text.push_str(&format!(
+                                "\n\n**Modifiers:** {}",
+                                format_ideology_modifiers(&ideology.modifiers)
+                            ));
+                        }
+                        if !ideology.faction_modifiers.is_empty() {
+                            ideology_text.push_str(&format!(
+                                "\n\n**Faction modifiers:** {}",
+                                format_ideology_modifiers(&ideology.faction_modifiers)
+                            ));
+                        }
+                        if !ideology.fields.is_empty() {
+                            let fields = ideology
+                                .fields
+                                .iter()
+                                .map(|f| match &f.value {
+                                    Some(v) => format!("{} = {}", f.name, v),
+                                    None => f.name.clone(),
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            ideology_text.push_str(&format!("\n\n**Fields:** {}", fields));
+                        }
+                        push_section(&mut hover_text, &ideology_text);
                     }
 
                     // Check sub-ideologies
                     let sid_map = &self.scanner_data.sub_ideologies;
                     if let Some(entry) = sid_map.get(identifier.as_str()) {
                         let (parent, range, path) = entry.value().resolve();
-                        push_section(
-                            &mut hover_text,
-                            &format!(
-                                "### 🗳️ Sub-Ideology: {}\n\nParent Ideology: `{}`\n\nDefined in: {}",
-                                identifier,
-                                parent,
-                                self.location_link(path, Some(range.start_line + 1))
-                            ),
+                        let mut sub_text = format!(
+                            "### 🗳️ Sub-Ideology: {}\n\nParent Ideology: `{}`\n\nDefined in: {}",
+                            identifier,
+                            parent,
+                            self.location_link(path, Some(range.start_line + 1))
                         );
+                        if let Some(ideology) = id_map.get(parent.as_ref())
+                            && let Some(details) =
+                                ideology.sub_ideology_details.get(identifier.as_str())
+                        {
+                            if let Some([r, g, b]) = details.color {
+                                sub_text.push_str(&format!("\n\nColor: rgb({}, {}, {})", r, g, b));
+                            }
+                            if let Some(selected) = details.can_be_randomly_selected {
+                                sub_text.push_str(&format!(
+                                    "\n\nRandomly selected: {}",
+                                    if selected { "yes" } else { "no" }
+                                ));
+                            }
+                        }
+                        push_section(&mut hover_text, &sub_text);
                     }
 
                     // Check traits
@@ -1908,4 +1960,27 @@ impl Backend {
         }
         Ok(None)
     }
+}
+
+/// Render an ideology modifier list for hover, keeping nested modifier bags
+/// (`hidden_modifier = { ... }`) readable instead of flattening their names.
+fn format_ideology_modifiers(entries: &[IdeologyModifierEntry]) -> String {
+    entries
+        .iter()
+        .map(|m| {
+            if m.children.is_empty() {
+                match &m.value {
+                    Some(v) => format!("{} = {}", m.name, v),
+                    None => m.name.clone(),
+                }
+            } else {
+                format!(
+                    "{} {{ {} }}",
+                    m.name,
+                    format_ideology_modifiers(&m.children)
+                )
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }

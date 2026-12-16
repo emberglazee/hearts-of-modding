@@ -645,6 +645,13 @@ impl Backend {
             // the container's table applies to its sub-blocks.
             let chain =
                 crate::scope::scope_context::find_enclosing_block_key_chain(&script, position);
+            // Ideology definitions: `rules`, modifier bags and sub-ideology
+            // bodies are closed namespaces with their own key sets. Return
+            // before the generic parameter/trigger/effect merge so those lists
+            // are the only candidates there.
+            if let Some(items) = ideology_completion_items(&uri, &chain) {
+                return Ok(Some(CompletionResponse::Array(items)));
+            }
             // File categories once: dual-shape keys (country_event as effect
             // vs definition) resolve against the table matching THIS file,
             // and definition names below are gated on the same categories.
@@ -861,6 +868,107 @@ impl Backend {
         items.sort_by(|a, b| a.sort_text.cmp(&b.sort_text));
         Some(items)
     }
+}
+
+/// Completion items for the ideology modifier bags, built once and cloned.
+///
+/// Country-scoped (or global) modifiers only: an ideology's `modifiers` block
+/// applies country modifiers (`hoi4-wiki/scripting/ideology-modding.md`).
+fn ideology_modifier_completion_items() -> Vec<CompletionItem> {
+    use once_cell::sync::Lazy;
+    static ITEMS: Lazy<Vec<CompletionItem>> = Lazy::new(|| {
+        let mut names: Vec<&String> = crate::MODIFIERS
+            .values()
+            .filter(|m| {
+                m.scopes.contains(&scope::Scope::Country)
+                    || m.scopes.contains(&scope::Scope::Global)
+            })
+            .map(|m| &m.name)
+            .collect();
+        names.sort();
+        names
+            .into_iter()
+            .map(|name| CompletionItem {
+                label: name.clone(),
+                kind: Some(CompletionItemKind::PROPERTY),
+                detail: Some("Modifier".to_string()),
+                sort_text: Some(format!("0_{name}")),
+                ..Default::default()
+            })
+            .collect()
+    });
+    ITEMS.clone()
+}
+
+/// Completion for ideology-definition closed namespaces in
+/// `common/ideologies/*.txt`: the `rules` booleans, modifier bags and
+/// sub-ideology bodies. The ideology group body itself is documented by the
+/// `ideology` definition schema and falls through to the generic parameter
+/// path.
+fn ideology_completion_items(uri: &str, chain: &[String]) -> Option<Vec<CompletionItem>> {
+    if !crate::data::ideology_schema::is_ideology_uri(uri) {
+        return None;
+    }
+    if !chain
+        .last()
+        .is_some_and(|k| k.eq_ignore_ascii_case("ideologies"))
+    {
+        return None;
+    }
+    let innermost = chain.first()?.to_ascii_lowercase();
+    if innermost == "rules" {
+        return Some(
+            crate::data::ideology_schema::IDEOLOGY_RULES
+                .iter()
+                .map(|(name, description)| CompletionItem {
+                    label: (*name).to_string(),
+                    kind: Some(CompletionItemKind::PROPERTY),
+                    detail: Some("Ideology rule".to_string()),
+                    documentation: Some(Documentation::MarkupContent(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value: (*description).to_string(),
+                    })),
+                    sort_text: Some(format!("0_{name}")),
+                    ..Default::default()
+                })
+                .collect(),
+        );
+    }
+    if innermost == "modifiers"
+        || innermost == "faction_modifiers"
+        || innermost.ends_with("_modifier")
+    {
+        let mut items = ideology_modifier_completion_items();
+        if innermost == "modifiers" || innermost == "faction_modifiers" {
+            items.push(CompletionItem {
+                label: "hidden_modifier".to_string(),
+                kind: Some(CompletionItemKind::PROPERTY),
+                detail: Some("Nested modifier block".to_string()),
+                sort_text: Some("0_hidden_modifier".to_string()),
+                ..Default::default()
+            });
+        }
+        return Some(items);
+    }
+    if chain.len() == 4 && chain[1].eq_ignore_ascii_case("types") {
+        return Some(
+            crate::data::ideology_schema::SUB_IDEOLOGY_KEYS
+                .iter()
+                .map(|(name, description)| CompletionItem {
+                    label: (*name).to_string(),
+                    kind: Some(CompletionItemKind::PROPERTY),
+                    detail: Some("Sub-ideology field".to_string()),
+                    documentation: Some(Documentation::MarkupContent(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value: (*description).to_string(),
+                    })),
+                    sort_text: Some(format!("0_{name}")),
+                    ..Default::default()
+                })
+                .collect(),
+        );
+    }
+    None
 }
 
 /// Prebuilt `triggers` + `effects` completion items for a given scope.
@@ -1145,5 +1253,62 @@ mod tests {
             definition_csv_column("Province;Red;Green;Blue;Type;Coastal;Terrain;Continent", 4),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod ideology_completion_tests {
+    use super::*;
+
+    fn chain(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn rules_block_completion_is_closed_rule_set() {
+        let items = ideology_completion_items(
+            "/mod/common/ideologies/00_test.txt",
+            &chain(&["rules", "villagism", "ideologies"]),
+        )
+        .expect("rules completion");
+        assert_eq!(items.len(), 8);
+        assert!(items.iter().any(|i| i.label == "can_puppet"));
+        assert!(!items.iter().any(|i| i.label == "generate_wargoal_tension"));
+    }
+
+    #[test]
+    fn ideology_completion_gated_to_ideology_files() {
+        let c = chain(&["rules", "villagism", "ideologies"]);
+        assert!(ideology_completion_items("/mod/common/ideas/00_test.txt", &c).is_none());
+        assert!(ideology_completion_items("", &c).is_none());
+    }
+
+    #[test]
+    fn modifier_block_completion_includes_hidden_modifier() {
+        let items = ideology_completion_items(
+            "/mod/Common/Ideologies/00_test.txt",
+            &chain(&["modifiers", "villagism", "ideologies"]),
+        )
+        .expect("modifier completion");
+        assert!(items.iter().any(|i| i.label == "hidden_modifier"));
+        assert!(!items.iter().any(|i| i.label == "can_force_government"));
+        let nested = ideology_completion_items(
+            "/mod/common/ideologies/00_test.txt",
+            &chain(&["hidden_modifier", "modifiers", "villagism", "ideologies"]),
+        )
+        .expect("nested modifier completion");
+        assert!(!nested.iter().any(|i| i.label == "hidden_modifier"));
+    }
+
+    #[test]
+    fn sub_ideology_completion_offers_closed_keys() {
+        let items = ideology_completion_items(
+            "/mod/common/ideologies/00_test.txt",
+            &chain(&["conservatism", "types", "villagism", "ideologies"]),
+        )
+        .expect("sub-ideology completion");
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().any(|i| i.label == "color"));
+        assert!(items.iter().any(|i| i.label == "can_be_randomly_selected"));
     }
 }

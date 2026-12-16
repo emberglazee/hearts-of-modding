@@ -1944,9 +1944,21 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
     keywords.insert("can_collaborate".to_string());
     keywords.insert("modifiers".to_string());
     keywords.insert("faction_modifiers".to_string());
-    keywords.insert("can_create_collaboration_government".to_string());
-    keywords.insert("can_declare_war_on_same_ideology".to_string());
-    keywords.insert("can_force_government".to_string());
+    keywords.insert("hidden_modifier".to_string());
+    keywords.insert("ai_democratic".to_string());
+    keywords.insert("ai_communist".to_string());
+    keywords.insert("ai_fascist".to_string());
+    keywords.insert("ai_neutral".to_string());
+    keywords.insert("ai_ideology_wanted_units_factor".to_string());
+    keywords.insert("ai_give_core_state_control_threshold".to_string());
+    // Rule names and sub-ideology keys come from the schema module so
+    // validation, completion and highlighting share one list.
+    for (k, _) in crate::data::ideology_schema::IDEOLOGY_RULES {
+        keywords.insert((*k).to_string());
+    }
+    for (k, _) in crate::data::ideology_schema::SUB_IDEOLOGY_KEYS {
+        keywords.insert((*k).to_string());
+    }
 
     // Known idea category names (game-defined, not user types)
     keywords.insert("country".to_string());
@@ -4004,6 +4016,7 @@ impl ValidationCtx {
             rules::events::EventValidationRule::visitor(),
             rules::decisions::DecisionsRule::visitor(),
             rules::ideologies::IdeologyVisitor::visitor(),
+            rules::ideologies::IdeologyDefinitionVisitor::visitor(uri),
         ];
 
         // Rules that still use check_assignment / check_block

@@ -1,3 +1,4 @@
+use crate::data::ideology_schema;
 use crate::parser::ast;
 use crate::rules::visitor::AstVisitor;
 use crate::rules::{ParentContext, ValidationContext, ValidationRule};
@@ -276,6 +277,238 @@ impl AstVisitor for IdeologyVisitor {
             self.set_popularities_depth = self.set_popularities_depth.saturating_sub(1);
         } else if key.eq_ignore_ascii_case("add_popularity") {
             self.add_popularity_depth = self.add_popularity_depth.saturating_sub(1);
+        }
+    }
+}
+
+/// Context of the ideology definition currently being walked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IdeologyDefContext {
+    Outside,
+    Ideologies,
+    Ideology,
+    Types,
+    SubIdeology,
+    Rules,
+    Modifiers,
+    FactionModifiers,
+    ModifierBlock,
+}
+
+/// Validates the body of ideology definitions in `common/ideologies/*.txt`:
+/// rule keys and values, modifier names and values, nested modifier bags and
+/// sub-ideology keys. The file-path gate is resolved once at construction;
+/// only blocks reached through the `ideologies = { ... }` wrapper are tracked.
+pub(crate) struct IdeologyDefinitionVisitor {
+    active: bool,
+    contexts: Vec<IdeologyDefContext>,
+    pushed: Vec<bool>,
+}
+
+impl IdeologyDefinitionVisitor {
+    pub fn new(uri: &str) -> Self {
+        Self {
+            active: ideology_schema::is_ideology_uri(uri),
+            contexts: vec![IdeologyDefContext::Outside],
+            pushed: Vec::new(),
+        }
+    }
+
+    pub fn visitor(uri: &str) -> Box<dyn AstVisitor> {
+        Box::new(Self::new(uri))
+    }
+
+    fn current(&self) -> IdeologyDefContext {
+        *self.contexts.last().unwrap_or(&IdeologyDefContext::Outside)
+    }
+
+    fn record_push(&mut self, next: Option<IdeologyDefContext>) {
+        match next {
+            Some(ctx) => {
+                self.contexts.push(ctx);
+                self.pushed.push(true);
+            }
+            None => self.pushed.push(false),
+        }
+    }
+}
+
+fn ideology_diag(
+    ctx: &ValidationContext,
+    diags: &mut Vec<Diagnostic>,
+    range: &ast::Range,
+    code: &str,
+    message: String,
+) {
+    diags.push(Diagnostic {
+        range: ctx.range(range),
+        severity: Some(DiagnosticSeverity::WARNING),
+        message,
+        code: Some(NumberOrString::String(code.to_string())),
+        source: Some("Hearts of Modding".to_string()),
+        ..Default::default()
+    });
+}
+
+fn is_boolean_value(value: &ast::Value, source: &str) -> bool {
+    match value {
+        ast::Value::Boolean(_) => true,
+        ast::Value::String(span) => {
+            let text = span.resolve(source);
+            text.eq_ignore_ascii_case("yes") || text.eq_ignore_ascii_case("no")
+        }
+        _ => false,
+    }
+}
+
+fn is_numeric_value(value: &ast::Value, source: &str) -> bool {
+    match value {
+        ast::Value::Number(_) => true,
+        ast::Value::String(span) => {
+            let text = span.resolve(source);
+            text.parse::<f64>().is_ok() || text.starts_with("var:") || text.contains('@')
+        }
+        _ => false,
+    }
+}
+
+impl AstVisitor for IdeologyDefinitionVisitor {
+    fn enter_assignment(
+        &mut self,
+        ass: &ast::Assignment,
+        ctx: &ValidationContext,
+        _scope: &ScopeStack,
+        diags: &mut Vec<Diagnostic>,
+    ) {
+        if !self.active {
+            return;
+        }
+        let source = ctx.source;
+        let key = ass.key_text(source);
+        let is_block = matches!(
+            &ass.value.value,
+            ast::Value::Block(_) | ast::Value::TaggedBlock(..)
+        );
+        let mut next: Option<IdeologyDefContext> = None;
+
+        match self.current() {
+            IdeologyDefContext::Outside => {
+                if is_block && key.eq_ignore_ascii_case("ideologies") {
+                    next = Some(IdeologyDefContext::Ideologies);
+                }
+            }
+            IdeologyDefContext::Ideologies => {
+                if is_block {
+                    next = Some(IdeologyDefContext::Ideology);
+                }
+            }
+            IdeologyDefContext::Ideology => {
+                if is_block && key.eq_ignore_ascii_case("types") {
+                    next = Some(IdeologyDefContext::Types);
+                } else if is_block && key.eq_ignore_ascii_case("rules") {
+                    next = Some(IdeologyDefContext::Rules);
+                } else if is_block && key.eq_ignore_ascii_case("modifiers") {
+                    next = Some(IdeologyDefContext::Modifiers);
+                } else if is_block && key.eq_ignore_ascii_case("faction_modifiers") {
+                    next = Some(IdeologyDefContext::FactionModifiers);
+                }
+            }
+            IdeologyDefContext::Types => {
+                if is_block {
+                    next = Some(IdeologyDefContext::SubIdeology);
+                }
+            }
+            IdeologyDefContext::SubIdeology => {
+                if !ideology_schema::is_sub_ideology_key(key) {
+                    ideology_diag(
+                        ctx,
+                        diags,
+                        &ass.key_range,
+                        crate::validation::advanced_validation::UNKNOWN_SUB_IDEOLOGY_KEY,
+                        format!(
+                            "Unknown sub-ideology key: '{}'. Expected color or can_be_randomly_selected.",
+                            key
+                        ),
+                    );
+                } else if key.eq_ignore_ascii_case("can_be_randomly_selected")
+                    && !is_boolean_value(&ass.value.value, source)
+                {
+                    ideology_diag(
+                        ctx,
+                        diags,
+                        &ass.value.range,
+                        crate::validation::advanced_validation::INVALID_IDEOLOGY_VALUE,
+                        "can_be_randomly_selected expects yes or no.".to_string(),
+                    );
+                }
+            }
+            IdeologyDefContext::Rules => {
+                if !ideology_schema::is_ideology_rule(key) {
+                    let known = ideology_schema::IDEOLOGY_RULES
+                        .iter()
+                        .map(|(k, _)| *k)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    ideology_diag(
+                        ctx,
+                        diags,
+                        &ass.key_range,
+                        crate::validation::advanced_validation::UNKNOWN_IDEOLOGY_RULE,
+                        format!(
+                            "Unknown ideology rule: '{}'. Expected one of: {}.",
+                            key, known
+                        ),
+                    );
+                } else if !is_boolean_value(&ass.value.value, source) {
+                    ideology_diag(
+                        ctx,
+                        diags,
+                        &ass.value.range,
+                        crate::validation::advanced_validation::INVALID_IDEOLOGY_VALUE,
+                        format!("Ideology rule '{}' expects yes or no.", key),
+                    );
+                }
+            }
+            IdeologyDefContext::Modifiers
+            | IdeologyDefContext::FactionModifiers
+            | IdeologyDefContext::ModifierBlock => {
+                if is_block && ideology_schema::is_modifier_container_key(key) {
+                    next = Some(IdeologyDefContext::ModifierBlock);
+                } else if crate::data::hoi4_data::lookup_modifier(key).is_none() {
+                    ideology_diag(
+                        ctx,
+                        diags,
+                        &ass.key_range,
+                        crate::validation::advanced_validation::UNKNOWN_IDEOLOGY_MODIFIER,
+                        format!("Unknown ideology modifier: '{}'.", key),
+                    );
+                } else if is_block || !is_numeric_value(&ass.value.value, source) {
+                    ideology_diag(
+                        ctx,
+                        diags,
+                        &ass.value.range,
+                        crate::validation::advanced_validation::INVALID_IDEOLOGY_VALUE,
+                        format!("Ideology modifier '{}' expects a number.", key),
+                    );
+                }
+            }
+        }
+
+        self.record_push(next);
+    }
+
+    fn exit_assignment(
+        &mut self,
+        _ass: &ast::Assignment,
+        _ctx: &ValidationContext,
+        _scope: &ScopeStack,
+        _diags: &mut Vec<Diagnostic>,
+    ) {
+        if !self.active {
+            return;
+        }
+        if self.pushed.pop().unwrap_or(false) {
+            self.contexts.pop();
         }
     }
 }
