@@ -164,5 +164,29 @@ macro_rules! for_each_standard_scanner {
             "interface",
             &["gfx"]
         );
+        $mac!(
+            operation_scanner,
+            Operation,
+            Operation,
+            operations,
+            "common/operations",
+            &["txt"]
+        );
+        $mac!(
+            operation_phase_scanner,
+            OperationPhase,
+            OperationPhase,
+            operation_phases,
+            "common/operation_phases",
+            &["txt"]
+        );
+        $mac!(
+            operation_token_scanner,
+            OperationToken,
+            OperationToken,
+            operation_tokens,
+            "common/operation_tokens",
+            &["txt"]
+        );
     };
 }

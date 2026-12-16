@@ -70,6 +70,9 @@ pub enum EntityKind {
     Equipment,
     Technology,
     TechnologyTag,
+    Operation,
+    OperationPhase,
+    OperationToken,
 }
 
 impl EntityKind {}

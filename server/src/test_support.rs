@@ -362,6 +362,8 @@ impl TestCtx {
             events: &d.events,
             decisions: &d.decisions,
             decision_categories: &d.decision_categories,
+            operation_phases: &d.operation_phases,
+            operation_tokens: &d.operation_tokens,
         }
     }
 
@@ -447,6 +449,8 @@ impl<'a> TestCtxRef<'a> {
             events: &d.events,
             decisions: &d.decisions,
             decision_categories: &d.decision_categories,
+            operation_phases: &d.operation_phases,
+            operation_tokens: &d.operation_tokens,
         }
     }
 }

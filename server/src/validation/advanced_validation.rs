@@ -93,6 +93,18 @@ pub const UNKNOWN_SUB_IDEOLOGY_KEY: &str = "HOM3026";
 /// Non-boolean ideology rule value or non-numeric modifier value.
 pub const INVALID_IDEOLOGY_VALUE: &str = "HOM3027";
 
+// ── Intelligence operation validation (HOM3028–HOM3032) ──
+/// Unknown key directly inside an operation definition or an operation phase entry.
+pub const UNKNOWN_OPERATION_KEY: &str = "HOM3028";
+/// Operation block missing one of the required keys (`days`, `operatives`, `network_strength`, `phases`).
+pub const OPERATION_MISSING_REQUIRED_FIELD: &str = "HOM3029";
+/// Wrong value shape, type or range for an operation key.
+pub const INVALID_OPERATION_VALUE: &str = "HOM3030";
+/// Phase id in an operation's `phases` block names no `common/operation_phases` definition.
+pub const UNKNOWN_OPERATION_PHASE: &str = "HOM3031";
+/// Token name in `awarded_tokens` / `required_tokens` names no `common/operation_tokens` definition.
+pub const UNKNOWN_OPERATION_TOKEN: &str = "HOM3032";
+
 pub const PORTRAIT_UNKNOWN_GFX: &str = "HOM4001";
 pub const UNKNOWN_COUNTRY_METADATA_GFX: &str = "HOM4002";
 pub const IDEA_PICTURE_NOT_FOUND: &str = "HOM4003";

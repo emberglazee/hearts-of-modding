@@ -22,6 +22,7 @@ pub mod loc_version;
 pub mod map_crossfile;
 pub mod on_actions;
 pub mod oob_regiments;
+pub mod operations;
 pub mod parser_skip;
 pub mod provinces;
 pub mod red_reserved;

@@ -161,6 +161,11 @@ fn entity_kind_to_token_type(kind: EntityKind) -> u32 {
             TokenType::Type as u32
         }
 
+        // Intelligence operations → Class for the operation definition and
+        // EnumMember for its phase/token members (like SubIdeology).
+        EntityKind::Operation => TokenType::Class as u32,
+        EntityKind::OperationPhase | EntityKind::OperationToken => TokenType::EnumMember as u32,
+
         // Fallback for any unexpected kind
         _ => TokenType::Type as u32,
     }

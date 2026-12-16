@@ -23,6 +23,9 @@ use crate::scanner::ideology_scanner;
 use crate::scanner::modifier_scanner;
 use crate::scanner::music_scanner;
 use crate::scanner::oob_scanner;
+use crate::scanner::operation_phase_scanner;
+use crate::scanner::operation_scanner;
+use crate::scanner::operation_token_scanner;
 use crate::scanner::portrait_scanner;
 use crate::scanner::province_scanner;
 use crate::scanner::resource_scanner;
@@ -534,6 +537,20 @@ pub(crate) fn classify_file(path: &str, definitions_file: &str) -> Vec<FileCateg
             cats.push(FileCategory::TechnologyTags);
         }
 
+        // Intelligence operations — operation bodies and the phase/token
+        // definition families their validation resolves against. Prefixes
+        // mirror orchestrator.rs scan_operations / scan_operation_phases /
+        // scan_operation_tokens.
+        if lower.contains("/common/operations/") {
+            cats.push(FileCategory::Operations);
+        }
+        if lower.contains("/common/operation_phases/") {
+            cats.push(FileCategory::OperationPhases);
+        }
+        if lower.contains("/common/operation_tokens/") {
+            cats.push(FileCategory::OperationTokens);
+        }
+
         // OOB (order of battle)
         if lower.contains("/history/units/") {
             cats.push(FileCategory::Oob);
@@ -703,6 +720,11 @@ pub(crate) fn dependency_affected_prefixes(
         // scan_technology_tags -> "common/technology_tags".
         affected.push("/common/technologies/");
     }
+    if lower.contains("/common/operation_phases/") || lower.contains("/common/operation_tokens/") {
+        // Operation definitions reference phase and token ids — a change to
+        // either registry must re-validate open operation documents.
+        affected.push("/common/operations/");
+    }
     if lower.contains("/common/technologies/") {
         // Techs reference sibling techs cross-file (leads_to_tech, xor,
         // dependencies) via tech_dep_graph. Mirrors
@@ -784,6 +806,9 @@ pub(crate) enum FileCategory {
     DecisionCategories,
     Technologies,
     TechnologyTags,
+    Operations,
+    OperationPhases,
+    OperationTokens,
 }
 
 impl FileCategory {
@@ -834,6 +859,9 @@ impl FileCategory {
             FileCategory::DecisionCategories => "DecisionCategories",
             FileCategory::Technologies => "Technologies",
             FileCategory::TechnologyTags => "TechnologyTags",
+            FileCategory::Operations => "Operations",
+            FileCategory::OperationPhases => "OperationPhases",
+            FileCategory::OperationTokens => "OperationTokens",
         }
     }
 }
@@ -967,6 +995,9 @@ fn update_from_ast(
         }
         FileCategory::Technologies => update_technologies(scanner_data, path_str, script),
         FileCategory::TechnologyTags => update_technology_tags(scanner_data, path_str, script),
+        FileCategory::Operations => update_operations(scanner_data, path_str, script),
+        FileCategory::OperationPhases => update_operation_phases(scanner_data, path_str, script),
+        FileCategory::OperationTokens => update_operation_tokens(scanner_data, path_str, script),
         FileCategory::Localization | FileCategory::Defines | FileCategory::Countries => {
             // Handled directly in update_scanner_data_for_file, unreachable here
         }
@@ -1470,6 +1501,54 @@ fn update_abilities(scanner_data: &ScannerData, path_str: &str, script: &ast::Sc
     retain_path!(
         scanner_data.abilities,
         scanner_data.abilities_file_index,
+        path_str,
+        new_entries
+    );
+}
+
+fn update_operations(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
+    let mut new_entries = HashMap::new();
+    operation_scanner::find_operations_in_entries(
+        &script.entries,
+        &script.source,
+        path_str,
+        &mut new_entries,
+    );
+    retain_path!(
+        scanner_data.operations,
+        scanner_data.operations_file_index,
+        path_str,
+        new_entries
+    );
+}
+
+fn update_operation_phases(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
+    let mut new_entries = HashMap::new();
+    operation_phase_scanner::find_operation_phases_in_entries(
+        &script.entries,
+        &script.source,
+        path_str,
+        &mut new_entries,
+    );
+    retain_path!(
+        scanner_data.operation_phases,
+        scanner_data.operation_phases_file_index,
+        path_str,
+        new_entries
+    );
+}
+
+fn update_operation_tokens(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
+    let mut new_entries = HashMap::new();
+    operation_token_scanner::find_operation_tokens_in_entries(
+        &script.entries,
+        &script.source,
+        path_str,
+        &mut new_entries,
+    );
+    retain_path!(
+        scanner_data.operation_tokens,
+        scanner_data.operation_tokens_file_index,
         path_str,
         new_entries
     );
@@ -2250,6 +2329,27 @@ pub fn remove_path_from_scanner_data(
                 remove_path!(
                     scanner_data.abilities,
                     scanner_data.abilities_file_index,
+                    path_str
+                );
+            }
+            FileCategory::Operations => {
+                remove_path!(
+                    scanner_data.operations,
+                    scanner_data.operations_file_index,
+                    path_str
+                );
+            }
+            FileCategory::OperationPhases => {
+                remove_path!(
+                    scanner_data.operation_phases,
+                    scanner_data.operation_phases_file_index,
+                    path_str
+                );
+            }
+            FileCategory::OperationTokens => {
+                remove_path!(
+                    scanner_data.operation_tokens,
+                    scanner_data.operation_tokens_file_index,
                     path_str
                 );
             }

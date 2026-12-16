@@ -1626,6 +1626,18 @@ impl ScopeStack {
             s = Scope::State;
         }
 
+        // 7a''. Operation outcome blocks run with ROOT = origin country,
+        // FROM = target country and FROM.FROM = the selected state when the
+        // operation declares a `selection_target` (common/operations/_documentation.md,
+        // and cwtools' `replace_scope` for outcome_potential/outcome_execute/
+        // outcome_extra_execute). Without this, `FROM.FROM = { ... }` resolves
+        // to Country and State-only effects report HOM004 — 11 hits in vanilla
+        // 00_operations.txt. Every vanilla FROM.FROM use sits in an operation
+        // that declares `selection_target`.
+        if ctx.uri.contains("/common/operations/") && key.eq_ignore_ascii_case("FROM.FROM") {
+            s = Scope::State;
+        }
+
         // 7c. Known character tokens -> Character scope
         //
         // Not inside a trait definition file, and not inside a property bag. A

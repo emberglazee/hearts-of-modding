@@ -1960,6 +1960,15 @@ pub(crate) fn build_static_semantic_keywords() -> HashSet<String> {
         keywords.insert((*k).to_string());
     }
 
+    // Intelligence operation definition keywords — shared with the validator's
+    // schema table so highlighting cannot drift from the allow-list.
+    for (k, _, _) in crate::data::operation_schema::OPERATION_KEYS {
+        keywords.insert((*k).to_string());
+    }
+    for (k, _, _) in crate::data::operation_schema::PHASE_ENTRY_KEYS {
+        keywords.insert((*k).to_string());
+    }
+
     // Known idea category names (game-defined, not user types)
     keywords.insert("country".to_string());
     keywords.insert("slot_ledgers".to_string());
@@ -3999,6 +4008,8 @@ impl ValidationCtx {
             events: &self.scanner_data.events,
             decisions: &self.scanner_data.decisions,
             decision_categories: &self.scanner_data.decision_categories,
+            operation_phases: &self.scanner_data.operation_phases,
+            operation_tokens: &self.scanner_data.operation_tokens,
         };
 
         // ── AST visitors (single traversal, replaces per-rule recursion) ──
@@ -4039,6 +4050,7 @@ impl ValidationCtx {
             Box::new(rules::traits::TraitRule),
             Box::new(rules::events::EventValidationRule),
             Box::new(rules::decisions::DecisionsRule),
+            Box::new(rules::operations::OperationDefinitionRule),
             Box::new(rules::v2_scope::V2ScopeRule),
             Box::new(rules::leader_role_skills::LeaderRoleSkillRule),
             // Variable/flag/array validation (Layer 1)

@@ -47,7 +47,7 @@ Client helpers in `package.json`: `npm run cargo:test`, `cargo:check`, `cargo:fm
 
 **VS Code debugging:** Use "Launch Extension" config (`.vscode/launch.json`). Binary resolution order falls back to `../server/target/release/hom-lsp`, then `../server/target/debug/hom-lsp`, if `client/server-bin/` has no binary for the platform.
 
-**Validation-rule test convention:** never hand-build a `ValidationContext` literal — the struct has 40 fields and every new field breaks each literal. Use the shared builder instead: tests in `src/tests/` use `crate::test_support::TestCtx` (e.g. `TestCtx::new().with_file(path, content).walk(input, uri, scope, rules, visitors)`); rule modules' own `#[cfg(test)]` blocks use the same builder via `crate::test_support` (`TestCtx`, or `TestCtxRef::wrap_ref` when seeding an external `&ScannerData`). Prefer `.with_file(...)` (runs the real incremental scanner) over hand-stuffing DashMaps; promote a repeated raw seed to a named `with_*` method (e.g. `with_unit_types`, `with_ideas`, `with_event_namespaces`, `with_sprites`, `with_provinces`).
+**Validation-rule test convention:** never hand-build a `ValidationContext` literal — the struct has 42 fields and every new field breaks each literal. Use the shared builder instead: tests in `src/tests/` use `crate::test_support::TestCtx` (e.g. `TestCtx::new().with_file(path, content).walk(input, uri, scope, rules, visitors)`); rule modules' own `#[cfg(test)]` blocks use the same builder via `crate::test_support` (`TestCtx`, or `TestCtxRef::wrap_ref` when seeding an external `&ScannerData`). Prefer `.with_file(...)` (runs the real incremental scanner) over hand-stuffing DashMaps; promote a repeated raw seed to a named `with_*` method (e.g. `with_unit_types`, `with_ideas`, `with_event_namespaces`, `with_sprites`, `with_provinces`).
 
 ## Architecture
 
@@ -67,7 +67,8 @@ server/src/
 │   ├── hoi4_data.rs      # Static DB — triggers/effects/modifiers + definitions + keyword/transparent block types + dynamic variables (hoi4_data.json, minified at build.rs); leader-role schema tables
 │   ├── focus_filters.rs  # Focus search-filter definitions
 │   ├── ideology_schema.rs # Static ideology validation sets (rules, sub-ideology keys)
-│   ├── scanner_data.rs   # ScannerData struct (110 fields: DashMaps/DashSets/ArcSwap, per-path reverse indexes, event/tech dep graphs)
+│   ├── operation_schema.rs # Static operations schema (41 operation keys, phase-entry keys, ranges)
+│   ├── scanner_data.rs   # ScannerData struct (116 fields: DashMaps/DashSets/ArcSwap, per-path reverse indexes, event/tech dep graphs)
 │   ├── entity_lookup.rs  # Adapter over &ScannerData — find_definition, entity_at, EntityKind enum, etc.
 │   ├── interner.rs       # String interning (InternedStr = Arc<str>) for DashMap keys
 │   └── layered_value.rs  # VFS layering: LayeredValue<T> preserves vanilla→mod→submod layers
@@ -96,7 +97,7 @@ server/src/
 │   ├── loc_parser.rs     # Localization .yml parser
 │   ├── defines_parser.rs # Game defines parser (common/defines/*)
 │   └── csv_parser.rs     # CSV file parser
-├── scanner/              # File scanners + orchestration (48 files: 41 entity scanners + dep graphs, overlay, incremental, orchestrator, registry)
+├── scanner/              # File scanners + orchestration (51 files: 44 entity scanners + dep graphs, overlay, incremental, orchestrator, registry)
 │   ├── mod.rs            # Registry — re-exports all scanner modules
 │   ├── registry.rs       # `for_each_standard_scanner!` macro: the master list of 1:1 scanner modules
 │   ├── orchestrator.rs   # Orchestrates all scans + load_assets
@@ -111,6 +112,7 @@ server/src/
 │   ├── event_scanner, event_namespace_scanner
 │   ├── focus_scanner, gfx_scanner
 │   ├── idea_scanner, ideology_scanner, logistics_scanner
+│   ├── operation_scanner, operation_phase_scanner, operation_token_scanner
 │   ├── map_object_scanner, modifier_scanner, music_scanner
 │   ├── portrait_scanner, province_scanner, resource_scanner
 │   ├── scripted_loc_scanner, scripted_scanner, sound_scanner
@@ -124,7 +126,7 @@ server/src/
 │   ├── mod.rs
 │   ├── scope.rs          # Scope enum + ScopeStack / resolve_entry_scope (ScopeCtx maps are Option)
 │   └── scope_context.rs  # Scope-aware hover context
-├── rules/                # Validation rules (trait-based + AstVisitor-based) — 29 rule modules + mod.rs/visitor.rs
+├── rules/                # Validation rules (trait-based + AstVisitor-based) — 30 rule modules + mod.rs/visitor.rs
 │   ├── mod.rs            # ValidationContext struct + ValidationRule trait + ParentContext
 │   ├── visitor.rs        # AstVisitor trait + centralized walk_script() (single AST traversal)
 │   ├── abilities.rs, aces.rs, achievements.rs, ai_areas.rs, buildings.rs
@@ -151,7 +153,7 @@ server/src/
 │   ├── modifier_display.rs # Modifier display formatting
 │   ├── mod_registry.rs   # Paradox mod registry path detection + submod resolution
 │   └── symbol_search.rs  # Symbol search utilities
-└── tests/                # 38 test modules (+ mod.rs); 817 #[test] fns in src (330 here, 487 inline across 60 files)
+└── tests/                # 39 test modules (+ mod.rs); 833 #[test] fns in src (346 here, 487 inline across 60 files)
     ├── mod.rs
     ├── abilities.rs, backend.rs, cursor_scope_flags.rs
     ├── decision_activation.rs, decision_highlight.rs, decision_state_target.rs
@@ -160,7 +162,7 @@ server/src/
     ├── ideas.rs, ideologies.rs, leader_role_skills.rs
     ├── loc_columns.rs, loc_dups.rs, loc_empty.rs, loc_escapes.rs
     ├── loc_format.rs, loc_version.rs, map_crossfile.rs, on_actions.rs
-    ├── oob_regiments.rs, parser_skip.rs, provinces.rs, red_reserved.rs
+    ├── oob_regiments.rs, operations.rs, parser_skip.rs, provinces.rs, red_reserved.rs
     ├── registry.rs, scope_blocks.rs, scope_parameters.rs
     ├── scripted_loc.rs, strategic_region_scope.rs, technology.rs
     ├── units.rs, utf16_conversion.rs, vanilla_scope_families.rs
@@ -197,6 +199,7 @@ server/src/
 - **UTF-16/UTF-8:** LSP uses UTF-16 code units, Rust uses UTF-8. The O(n) conversion functions (`byte_offset_to_utf16`, `utf16_to_byte_offset`) are in `main.rs`. For repeated conversions within the same line, use `utils/line_index.rs` (`LineIndex`) which precomputes the mapping for O(1) lookups. **For LSP emission** (diagnostics, hover, rename, symbols), use `utils/lsp_convert.rs::RangeMapper` — never pass `ast::Range` byte columns straight into `Position.character`. The legacy byte-based `ast_range_to_lsp` survives only as dead plumbing for the always-empty `related_information` path; new code must use `RangeMapper`. **For LSP inception** (comparing the client cursor to byte-based AST/loc ranges, e.g. `is_pos_in_range`), convert the UTF-16 `Position.character` to byte with `utils/lsp_convert.rs::to_byte_position(content, pos)` first. Do not shadow the global hover `position`; scripts use `find_identifier_at` which self-converts — double-converting corrupts multibyte lines.
 - **Semantic tokens** override TextMate grammars. Provide highlighting for `.yml` localization files too (`lsp/semantic_tokens.rs`). `.csv` map files (definition.csv, adjacencies.csv) also get semantic tokens. Semantic tokens use triggers/effects/modifiers from `data/hoi4_data.rs` + scanner data + `definitions` block schemas as the single source of truth for keyword highlighting. Loc semantic token extraction uses byte-scanning (0xC2 0xA7 for §, no regex) — handles §X color codes, [...], $...$, `\\n`, and escaped quotes. Dynamic keywords (ideology-derived `_drift`/`_popularity`, building prefixes, modifier keys built from scanner data) are rebuilt into `token_keywords` (ArcSwap) after each scan while `base_token_keywords` stays immutable.
 - **Ideology definitions (`rules`/`modifiers`):** the scanner captures rules, modifiers, faction modifiers, sub-ideology details and scalar fields on `Ideology`; `IdeologyDefinitionVisitor` validates rule booleans and modifier numbers plus sub-ideology keys (HOM3024–HOM3027, WARNING) only under `/common/ideologies/` (path gate resolved once per file via `ideology_schema::is_ideology_uri`, case and slash normalized). The `rules` block is a `ModifierBag` only in ideology files (the scope arm checks `is_ideology_uri`), so `can_guarantee_other_ideologies` (a Country-scoped modifier in the data) no longer reports HOM004 there while unrelated `rules` blocks keep scope checks. `definitions.ideology` documents the group body; sub-ideology bodies share its instance anchor, and completion short-circuits before parameter resolution inside `rules`/modifier bags/sub-ideology bodies; `can_be_randomly_selected` stays a global keyword.
+- **Intelligence operations (`common/operations/*.txt`):** `operation_scanner` parses top-level `<id> = { ... }` blocks into `Operation { name, fields, phases, awarded_tokens, required_tokens, path, range }` (no container block); `operation_phase_scanner` / `operation_token_scanner` index `common/operation_phases` / `common/operation_tokens` as standard scanners (registry count 23). `OperationDefinitionRule` is a file-level `ValidationRule::check_block` (HOM3028–HOM3032, WARNING) reading the 41-key schema in `operation_schema.rs`, requiring `days`/`operatives`/`network_strength`/`phases`, and checking phase/token ids only while those registries are non-empty. `scope.rs` resolves `FROM.FROM` to State only under `/common/operations/` (the selected state of an operation with `selection_target`). Hover shows operation fields/phases/tokens plus phase/token definition links; operation keys come from the same schema table as static keywords; `EntityKind::Operation` is Class and `OperationPhase`/`OperationToken` are EnumMember.
 - **Inlay hints** (`lsp/inlay_hint_handler.rs`): four providers, each gated by its own `hoi4.inlayHints.*` setting. (1) an idea's `picture = <name>` renders the implicit `GFX_idea_` prefix (bare values only; idea nesting via `visitor::is_idea_structure_key`; the prefix rule lives once in `rules::sprites::idea_picture_sprite_name`). (2) Localization previews: values of loc-bearing keys (classified by the shared `utils::loc_preview::loc_reference_kind` table, also used by document links: strict = `title`, `desc`, `flavor`, `custom_tooltip`, `confirm_text`, `confirm_title`, `prompt`, `failure_desc`, `success_desc`, `localization_key`; broad = `name`, `text`, `tooltip`, `*_tooltip`) show the resolved English text after the value. The label uses `utils::loc_preview::plain_preview` and the tooltip is `MarkupContent` markdown from `localization_entry_markdown` — the exact `### 🌐 Localization:` + Raw + rendered-Preview section the token hover builds, so the two display lanes cannot drift. A strict key with no entry shows `missing loc` (only when the loc index is non-empty, and literal-looking values via the shared `rules::localization::looks_like_literal_value` are skipped). Bare `Value::String` values only; dynamic `[...]` skipped; `.gfx`/`.gui`/`.asset` files skip localization hints and `name`/`text` are skipped in `common/scripted_localisation/` (same gates as HOM005). (3) File-local `@name = <scalar>` constants show `= <value>` at each use (whole-file declaration walk, case-insensitive, first wins; use scan is comment/quote aware, skips attached `resource@iron`, `@icon!` and every declaration token). (4) Non-English localization files show `⟵ English: <text>` after each entry whose key exists in the English loc index (language from the nearest `l_<language>:` header, entry parsing bounded to the requested line range, BOM-shifted), with the same shared display markdown as its tooltip. Every hint is UTF-16 via `RangeMapper`, filtered to `params.range`, and whole responses are sorted; `initialize`/`did_change_configuration` read the five settings and a live change sends `workspace/inlayHint/refresh`. vscode-languageclient registers the inlay-hint feature and handles the refresh request itself.
 - **Folding ranges** (`lsp/folding_range_handler.rs`): computed from the live document text in one lexical pass, never the AST cache (`parse_block` consumes comments via `skip_ws_comments`, and `get_or_parse_ast` reparses inside the did_change debounce). Folds brace blocks with the closing line kept visible, 2+ consecutive full-line comments (`Comment`), and `###` section banners (`Region`) capped to the enclosing block and dropped when they would cross a brace fold. Localization files fold the `l_<language>:` body plus comment/section folds; line-data/CSV files only comment/section folds. vscode-languageclient registers the folding feature itself; the client has no code for it.
 - **Selection ranges** (`lsp/selection_range_handler.rs`): candidate byte spans that contain the cursor are sorted by length and kept only while they strictly contain the previous span, ending at the whole document, so the first range contains the position and every parent contains its child. Script files mix the fresh AST (`get_or_parse_ast`: assignment statements, block interiors, quoted-string interiors, tagged wrappers) with a lexical pass (comments, quoted strings, brace interiors) and the cursor line/token; localization files use a line grammar (entry, key, quoted value, language section via the shared `loc_language_header`) with a BOM byte shift; line data splits the cursor line on `;` for cells. `vscode-languageclient` registers the SelectionRange feature itself; the client has no code for it.
@@ -211,7 +214,7 @@ server/src/
 - **Validation system:** Uses a `ValidationRule` trait with `check_assignment` / `check_block` hooks, plus an `AstVisitor` trait with `enter_assignment` / `exit_assignment` / `after_walk` hooks. Both share one centralized AST traversal via `rules::visitor::walk_script()`. Rules are registered in `Backend::check_semantic` (visitor list + rule list) and receive a `ValidationContext` with scanner data refs. Diagnostic codes prefixed HOM (HOM001–HOM6007) defined in `validation/advanced_validation.rs`. **Rules must emit diagnostic ranges via `ctx.range(&ast::Range)`** — the `ValidationContext` carries a `RangeMapper` (`range_mapper`) so squiggle columns are UTF-16-correct; do not call `ast_range_to_lsp` from rules. `ParentContext` tells a rule whether the key it is checking is an invocation or a parameter of the enclosing block (`promote_leader` inside `add_country_leader_role` is the canonical false-positive case).
 - **AST caching:** `Backend` keeps a `document_asts: DashMap<String, (Arc<ast::Script>, Vec<(String, ast::Range)>)>` — parsed ASTs are cached per URI. Each open document also has a `CancellationToken` in `document_cancellation_tokens` so stale AST parses (from rapid editing) are cancelled. Loc files get the parallel `document_locs` cache (open docs only). For unopened workspace files, ASTs are parsed on demand and not cached. `did_change` is debounced to avoid parse storms.
 - **ByteSpan AST nodes:** AST nodes (`ast.rs`) store `start..end` byte offsets instead of owned strings, reducing memory and parsing time. Actual text is resolved against the source on demand.
-- **Test suite:** 817 `#[test]` functions total — 330 in `server/src/tests/` across 38 modules, 487 in inline `#[cfg(test)]` modules across 60 files elsewhere. Run `cargo test --locked --bin hom-lsp` from `server/` (binary crate; `--lib` runs 0 tests silently). The shared `test_support::TestCtx` builder is the only supported way to construct a `ValidationContext` in tests.
+- **Test suite:** 833 `#[test]` functions total — 346 in `server/src/tests/` across 39 modules, 487 in inline `#[cfg(test)]` modules across 60 files elsewhere. Run `cargo test --locked --bin hom-lsp` from `server/` (binary crate; `--lib` runs 0 tests silently). The shared `test_support::TestCtx` builder is the only supported way to construct a `ValidationContext` in tests.
 - **did_change_watched_files:** Dynamic file watcher registration (`**/*.{txt,yml,asset,gfx,gui,csv,lua,mod}`). External file ops (Git branch switch, file explorer rename, etc.) trigger incremental rescans or `remove_path_from_scanner_data()` — no full re-scan needed. Workspace scan / disk-based validation passes must skip open documents (`self.documents`) — `validate_document` owns live-buffer diagnostics.
 - **Locale decorators (VS Code):** `locColorDecorator.ts` (client-side) provides editor decorations for localization `§X` color codes and escaped `\n`/`\"`, showing rendered colour and escaped characters directly in the editor. `bomChecker.ts` handles BOM checks for open loc files.
 - **Bracket-matching error recovery:** The parser recovers from missing brackets rather than cascading parse failures through the rest of the file.
@@ -240,11 +243,11 @@ server/src/
 
 ### Module organization
 
-Top-level modules (`data/`, `lsp/`, `parser/`, `scanner/`, `scope/`, `rules/`, `validation/`, `utils/`) with `mod.rs` re-exports. Each module has a single concern — `rules/` houses the validation rule trait + visitor + implementations, `scanner/` houses all ~41 entity scanners + graphs/orchestration, etc.
+Top-level modules (`data/`, `lsp/`, `parser/`, `scanner/`, `scope/`, `rules/`, `validation/`, `utils/`) with `mod.rs` re-exports. Each module has a single concern — `rules/` houses the validation rule trait + visitor + implementations, `scanner/` houses all ~44 entity scanners + graphs/orchestration, etc.
 
 ### ScannerData + Config context objects
 
-**Scope:** Scanner data (110 fields: DashMap/DashSet/ArcSwap registries + per-path reverse indexes + event/tech dep graphs) lives in `ScannerData` struct (`data/scanner_data.rs`). Config fields live in `Config` struct (`config.rs`) + `LogLevel` (`log_level.rs`). `Backend` holds both plus `compute_pool` (Rayon), `workspace_roots` / `client_workspace_roots` (ArcSwap), `token_keywords`/`entity_token_context` (ArcSwap), completion cache, and `workspace_problem_uris` bookkeeping.
+**Scope:** Scanner data (116 fields: DashMap/DashSet/ArcSwap registries + per-path reverse indexes + event/tech dep graphs) lives in `ScannerData` struct (`data/scanner_data.rs`). Config fields live in `Config` struct (`config.rs`) + `LogLevel` (`log_level.rs`). `Backend` holds both plus `compute_pool` (Rayon), `workspace_roots` / `client_workspace_roots` (ArcSwap), `token_keywords`/`entity_token_context` (ArcSwap), completion cache, and `workspace_problem_uris` bookkeeping.
 
 **Mutation:** `ScannerData` exposes `set_*` methods per field. `Config` uses a `config_field!` macro for consistent `ArcSwap` accessors + `set_` methods. Underlying fields are not `pub` — callers go through the methods. Config also has `AtomicBool` fields (`workspace_scan_enabled`, `styling_enabled`, `cosmetic_loc_indent`, `scope_validation_enabled`), `AtomicU8` (`log_level`), and regex-vec fields (`ignored_loc_regex`, `ignored_files_regex`).
 
@@ -284,7 +287,7 @@ Validation is split into individual `ValidationRule` implementations in `rules/`
 
 `utils/lsp_convert.rs::RangeMapper` is the single correct converter. It is built **once per document** (`RangeMapper::new(text)`, O(n)) and answers conversions in O(1) by pairing a `LineIndex` (global byte→UTF-16) with the byte offset of each line start: a line's byte column maps to a UTF-16 column as the difference of two global positions.
 
-- `ValidationContext` carries a `range_mapper` and exposes `ctx.range(&ast::Range) -> lsp_types::Range`. **All rule diagnostics must go through `ctx.range()`.** `ValidationContext` also carries `loc`, scanner maps, `variables`/`arrays`/`event_targets`, `range_mapper`, etc. (40 fields).
+- `ValidationContext` carries a `range_mapper` and exposes `ctx.range(&ast::Range) -> lsp_types::Range`. **All rule diagnostics must go through `ctx.range()`.** `ValidationContext` also carries `loc`, scanner maps, `variables`/`arrays`/`event_targets`, `range_mapper`, etc. (42 fields).
 - LSP handlers (rename, call_hierarchy, hover, code_action, document/workspace symbols, inlay hints, backend) build a `RangeMapper` per document/method from the source they already have.
 - The legacy byte-based `ast_range_to_lsp` / `ast_related_info_to_lsp` remain only as plumbing for the always-empty `related_information` path — do not use them for new code.
 

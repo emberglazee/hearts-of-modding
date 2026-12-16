@@ -29,6 +29,10 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Ideology fields highlight and describe themselves.** Keys such as `color`, `war_impact_on_world_tension` and the `ai_*` flags show as documented fields with hover text, and the missing rule, modifier-block, sub-ideology and AI keys now highlight instead of staying plain text.
 
+- **Intelligence operations are now validated.** Unknown keys, missing `days`, `operatives`, `network_strength` or `phases`, and wrong value types or ranges in `common/operations/*.txt` are reported as HOM3028 to HOM3032. Phase names are checked against `common/operation_phases/` and token names against `common/operation_tokens/`.
+
+- **Operation definitions, phases and tokens now highlight and hover.** Hovering an operation lists its duration, operatives, network strength, risk chance, phases and tokens, and hovering a phase or token shows where it is defined.
+
 ### 🩹 Fixed
 
 - **Hovering a sprite no longer repeats its definition location.** Hover tooltips show definition locations as workspace-relative `path:line` links like the document link tooltips, and the sprite hover leaves the location to the link tooltip instead of printing it twice.
@@ -42,6 +46,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 - **A per-character trigger iterator now checks its body on the character it iterates.** Character triggers such as `has_scientist_level` no longer report HOM004 inside `any_scientist`, `any_active_scientist` and the `all_*` variants.
 
 - **`can_guarantee_other_ideologies` inside an ideology's `rules` block no longer reports HOM004.** The whole `rules` block is treated as a modifier bag like an idea's `rule` block.
+
+- **`FROM.FROM` inside an operation's effect blocks is now the selected state.** State-only effects such as `add_resistance_target` no longer report HOM004 in `common/operations/*.txt`.
 
 ## [v0.35.0] - 2026-12-14
 

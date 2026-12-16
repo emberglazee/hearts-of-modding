@@ -29,6 +29,9 @@ use crate::scanner::map_object_scanner;
 use crate::scanner::modifier_scanner;
 use crate::scanner::music_scanner;
 use crate::scanner::oob_scanner;
+use crate::scanner::operation_phase_scanner;
+use crate::scanner::operation_scanner;
+use crate::scanner::operation_token_scanner;
 use crate::scanner::portrait_scanner;
 use crate::scanner::province_scanner;
 use crate::scanner::resource_scanner;
@@ -133,6 +136,11 @@ pub(crate) struct ScannerData {
     pub achievements: DashMap<InternedStr, LayeredValue<achievement_scanner::Achievement>>,
     pub abilities: DashMap<InternedStr, LayeredValue<ability_scanner::Ability>>,
     pub ace_modifiers: DashMap<InternedStr, LayeredValue<ace_scanner::AceModifier>>,
+    pub operations: DashMap<InternedStr, LayeredValue<operation_scanner::Operation>>,
+    pub operation_phases:
+        DashMap<InternedStr, LayeredValue<operation_phase_scanner::OperationPhase>>,
+    pub operation_tokens:
+        DashMap<InternedStr, LayeredValue<operation_token_scanner::OperationToken>>,
     pub ai_strategy_plans:
         DashMap<InternedStr, LayeredValue<ai_strategy_plan_scanner::AiStrategyPlan>>,
     pub ai_areas: DashMap<InternedStr, LayeredValue<ai_area_scanner::AiArea>>,
@@ -189,6 +197,9 @@ pub(crate) struct ScannerData {
     pub achievements_file_index: DashMap<InternedStr, Vec<InternedStr>>,
     pub abilities_file_index: DashMap<InternedStr, Vec<InternedStr>>,
     pub ace_modifiers_file_index: DashMap<InternedStr, Vec<InternedStr>>,
+    pub operations_file_index: DashMap<InternedStr, Vec<InternedStr>>,
+    pub operation_phases_file_index: DashMap<InternedStr, Vec<InternedStr>>,
+    pub operation_tokens_file_index: DashMap<InternedStr, Vec<InternedStr>>,
     pub ai_strategy_plans_file_index: DashMap<InternedStr, Vec<InternedStr>>,
     pub ai_areas_file_index: DashMap<InternedStr, Vec<InternedStr>>,
     pub portraits_file_index: DashMap<InternedStr, Vec<InternedStr>>,
@@ -274,6 +285,9 @@ impl ScannerData {
             achievements: DashMap::new(),
             abilities: DashMap::new(),
             ace_modifiers: DashMap::new(),
+            operations: DashMap::new(),
+            operation_phases: DashMap::new(),
+            operation_tokens: DashMap::new(),
             ai_strategy_plans: DashMap::new(),
             ai_areas: DashMap::new(),
             continents: DashMap::new(),
@@ -323,6 +337,9 @@ impl ScannerData {
             achievements_file_index: DashMap::new(),
             abilities_file_index: DashMap::new(),
             ace_modifiers_file_index: DashMap::new(),
+            operations_file_index: DashMap::new(),
+            operation_phases_file_index: DashMap::new(),
+            operation_tokens_file_index: DashMap::new(),
             ai_strategy_plans_file_index: DashMap::new(),
             ai_areas_file_index: DashMap::new(),
             portraits_file_index: DashMap::new(),

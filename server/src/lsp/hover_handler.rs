@@ -1211,6 +1211,92 @@ impl Backend {
                         push_section(&mut hover_text, &sub_text);
                     }
 
+                    // Check intelligence operations
+                    let op_map = &self.scanner_data.operations;
+                    if let Some(operation) = op_map.get(identifier.as_str()) {
+                        let mut op_text = format!(
+                            "### 🕵️ Operation: {}\n\nDefined in: {}",
+                            operation.name,
+                            self.location_link(
+                                &operation.path,
+                                Some(operation.range.start_line + 1)
+                            )
+                        );
+                        let field = |name: &str| {
+                            operation
+                                .fields
+                                .iter()
+                                .find(|f| f.name.eq_ignore_ascii_case(name))
+                                .and_then(|f| f.value.as_deref())
+                        };
+                        if let Some(days) = field("days") {
+                            op_text.push_str(&format!("\n\nDuration: {} days", days));
+                        }
+                        if let Some(operatives) = field("operatives") {
+                            op_text.push_str(&format!("\n\nOperatives: {}", operatives));
+                        }
+                        if let Some(network) = field("network_strength") {
+                            op_text.push_str(&format!("\n\nNetwork strength: {}", network));
+                        }
+                        if let Some(risk) = field("risk_chance") {
+                            op_text.push_str(&format!("\n\nRisk chance: {}", risk));
+                        }
+                        if !operation.phases.is_empty() {
+                            let phases = operation
+                                .phases
+                                .iter()
+                                .map(|phase| phase.name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            op_text.push_str(&format!("\n\n**Phases:** {}", phases));
+                        }
+                        if !operation.awarded_tokens.is_empty() {
+                            let tokens = operation
+                                .awarded_tokens
+                                .iter()
+                                .map(|token| token.name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            op_text.push_str(&format!("\n\n**Awarded tokens:** {}", tokens));
+                        }
+                        if !operation.required_tokens.is_empty() {
+                            let tokens = operation
+                                .required_tokens
+                                .iter()
+                                .map(|token| token.name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            op_text.push_str(&format!("\n\n**Required tokens:** {}", tokens));
+                        }
+                        push_section(&mut hover_text, &op_text);
+                    }
+
+                    // Check operation phases
+                    let phase_map = &self.scanner_data.operation_phases;
+                    if let Some(phase) = phase_map.get(identifier.as_str()) {
+                        push_section(
+                            &mut hover_text,
+                            &format!(
+                                "### 🕵️ Operation Phase: {}\n\nDefined in: {}",
+                                phase.name,
+                                self.location_link(&phase.path, Some(phase.range.start_line + 1))
+                            ),
+                        );
+                    }
+
+                    // Check operation tokens
+                    let token_map = &self.scanner_data.operation_tokens;
+                    if let Some(token) = token_map.get(identifier.as_str()) {
+                        push_section(
+                            &mut hover_text,
+                            &format!(
+                                "### 🕵️ Operation Token: {}\n\nDefined in: {}",
+                                token.name,
+                                self.location_link(&token.path, Some(token.range.start_line + 1))
+                            ),
+                        );
+                    }
+
                     // Check traits
                     let t_map = &self.scanner_data.traits;
                     if let Some(trait_info) = t_map.get(identifier.as_str()) {

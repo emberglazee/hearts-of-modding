@@ -28,6 +28,7 @@ pub(crate) mod leader_role_skills;
 pub(crate) mod localization;
 pub(crate) mod on_actions;
 pub(crate) mod oob_regiments;
+pub(crate) mod operations;
 pub(crate) mod portraits;
 pub(crate) mod provinces;
 pub(crate) mod sounds;
@@ -116,6 +117,16 @@ pub(crate) struct ValidationContext<'a> {
     pub(crate) decisions:
         &'a DashMap<InternedStr, LayeredValue<crate::scanner::decision_scanner::Decision>>,
     pub(crate) decision_categories: &'a DashMap<InternedStr, LayeredValue<()>>,
+    /// Operation phase definitions — cross-reference target for `phases` blocks.
+    pub(crate) operation_phases: &'a DashMap<
+        InternedStr,
+        LayeredValue<crate::scanner::operation_phase_scanner::OperationPhase>,
+    >,
+    /// Operation token definitions — cross-reference target for token lists.
+    pub(crate) operation_tokens: &'a DashMap<
+        InternedStr,
+        LayeredValue<crate::scanner::operation_token_scanner::OperationToken>,
+    >,
     /// Byte→UTF-16 range mapper for this document (built once from `source`).
     /// Rules must emit diagnostics through [`ValidationContext::range`] so the
     /// squiggle columns are correct even on lines with multi-byte characters.

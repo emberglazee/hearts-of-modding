@@ -25,6 +25,9 @@ use crate::scanner::map_object_scanner;
 use crate::scanner::modifier_scanner;
 use crate::scanner::music_scanner;
 use crate::scanner::oob_scanner;
+use crate::scanner::operation_phase_scanner;
+use crate::scanner::operation_scanner;
+use crate::scanner::operation_token_scanner;
 use crate::scanner::portrait_scanner;
 use crate::scanner::province_scanner;
 use crate::scanner::resource_scanner;
@@ -405,6 +408,51 @@ impl Backend {
             abilities,
             &["txt"],
             "Total: Loaded {} abilities"
+        );
+    }
+
+    pub(crate) async fn scan_operations(
+        &self,
+        overlay: &crate::scanner::file_overlay::FileOverlay,
+    ) {
+        scan_dashmap_overlay!(
+            self,
+            overlay,
+            "common/operations",
+            operation_scanner::scan_operation_files,
+            operations,
+            &["txt"],
+            "Total: Loaded {} operations"
+        );
+    }
+
+    pub(crate) async fn scan_operation_phases(
+        &self,
+        overlay: &crate::scanner::file_overlay::FileOverlay,
+    ) {
+        scan_dashmap_overlay!(
+            self,
+            overlay,
+            "common/operation_phases",
+            operation_phase_scanner::scan_operation_phase_files,
+            operation_phases,
+            &["txt"],
+            "Total: Loaded {} operation phases"
+        );
+    }
+
+    pub(crate) async fn scan_operation_tokens(
+        &self,
+        overlay: &crate::scanner::file_overlay::FileOverlay,
+    ) {
+        scan_dashmap_overlay!(
+            self,
+            overlay,
+            "common/operation_tokens",
+            operation_token_scanner::scan_operation_token_files,
+            operation_tokens,
+            &["txt"],
+            "Total: Loaded {} operation tokens"
         );
     }
 
