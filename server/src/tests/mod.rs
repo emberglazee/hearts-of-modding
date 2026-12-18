@@ -1,4 +1,5 @@
 pub mod abilities;
+pub mod architecture;
 pub mod backend;
 pub mod cursor_scope_flags;
 pub mod decision_activation;
