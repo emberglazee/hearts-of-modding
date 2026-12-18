@@ -21,6 +21,7 @@ mod config;
 mod document;
 mod log_level;
 mod rules;
+mod semantic_context;
 
 pub(crate) use crate::backend::Backend;
 

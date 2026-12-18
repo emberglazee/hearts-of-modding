@@ -2,12 +2,10 @@
 //! checks, and dynamic ideology keyword generation. Extracted from inline
 //! `#[cfg(test)] mod tests` so the 3.7k-line source file stays readable.
 
-use crate::backend::{
-    IDEOLOGY_MODIFIER_SUFFIXES, build_dynamic_ideology_keywords, check_province_terrain_csv,
-    run_in_compute_pool,
-};
+use crate::backend::{IDEOLOGY_MODIFIER_SUFFIXES, check_province_terrain_csv, run_in_compute_pool};
 use crate::data::scanner_data::ScannerData;
 use crate::parser::ast;
+use crate::semantic_context::build_dynamic_ideology_keywords;
 use std::collections::{HashMap, HashSet};
 use tower_lsp_server::ls_types::NumberOrString;
 
@@ -280,7 +278,8 @@ fn test_ideology_modifier_suffixes_complete() {
 
 #[test]
 fn test_build_dynamic_building_keywords_vanilla() {
-    use crate::backend::{BUILDING_MODIFIER_PREFIXES, build_dynamic_building_keywords};
+    use crate::backend::BUILDING_MODIFIER_PREFIXES;
+    use crate::semantic_context::build_dynamic_building_keywords;
     let sd = ScannerData::new();
     for name in &["bunker", "dockyard", "arms_factory"] {
         insert_test_building(&sd, name);
@@ -307,7 +306,7 @@ fn test_build_dynamic_building_keywords_vanilla() {
 fn test_build_dynamic_building_keywords_custom_mod() {
     // A mod-added building (no wiki row, no static entry) highlights with
     // zero data changes — the whole point of generating these dynamically.
-    use crate::backend::build_dynamic_building_keywords;
+    use crate::semantic_context::build_dynamic_building_keywords;
     let sd = ScannerData::new();
     insert_test_building(&sd, "my_mod_bunker");
 
@@ -325,7 +324,7 @@ fn test_build_dynamic_building_keywords_custom_mod() {
 
 #[test]
 fn test_build_dynamic_building_keywords_empty() {
-    use crate::backend::build_dynamic_building_keywords;
+    use crate::semantic_context::build_dynamic_building_keywords;
     let sd = ScannerData::new();
     // No buildings scanned → no keywords (same contract as ideologies).
     let keywords = build_dynamic_building_keywords(&sd);

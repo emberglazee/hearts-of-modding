@@ -59,6 +59,7 @@ server/src/
 ├── lib.rs                # (empty — binary crate; tests live in --bin hom-lsp)
 ├── cli_analyze.rs        # in-process `hom-lsp analyze` over a private socket (same Backend, no transport setup)
 ├── backend.rs            # Backend struct + ValidationCtx (both Deref → shared DocumentStore) + compute_pool (Rayon) + entity/completion caches
+├── semantic_context.rs   # SemanticContext: base/token keywords (ArcSwap), entity token context, lazy completion-entity cache
 ├── config.rs             # Config struct (ArcSwap + AtomicBool + AtomicU8 log_level + Regex fields)
 ├── document.rs           # Document layer: DocKind/classify_doc_kind, is_line_data_uri, DocumentSnapshot + DocView (Arc text, lazy LineIndex/RangeMapper), Backend::doc_view, DocumentStore (buffers, AST/loc caches, parse cancel tokens, debounce helpers)
 ├── log_level.rs          # LogLevel enum (error/warn/info/debug/trace, AtomicU8)
@@ -175,7 +176,7 @@ server/src/
 
 **Key data flow:**
 
-1. `main.rs`: a positional file path dispatches to `cli_analyze::run` (same `Backend`); otherwise it starts the stdio LSP `Server` with `LspService::new(Backend::new)`. `Backend::new()` builds `config.rs` + `ScannerData` + bounded `compute_pool` (Rayon) + `base_token_keywords`/`token_keywords`/`entity_token_context` (ArcSwap) + completion entity cache.
+1. `main.rs`: a positional file path dispatches to `cli_analyze::run` (same `Backend`); otherwise it starts the stdio LSP `Server` with `LspService::new(Backend::new)`. `Backend::new()` builds `config.rs` + `ScannerData` + bounded `compute_pool` (Rayon) + `semantic_context::SemanticContext` (base/token keywords, entity token context via ArcSwap, lazy completion cache) + `DiagnosticsService` + `DocumentStore`.
 2. `scanner::orchestrator` runs the scanner modules in parallel (standard 1:1 scanners driven by the `standard_scanners!` descriptor table through `scan_standard_scanners` + custom scans), populates `ScannerData` DashMaps (vanilla → dependency mods → workspace via `LayeredValue`); `data/hoi4_data.json` is embedded at compile time via `include_str!` (minified in `build.rs` into `OUT_DIR`). It holds `triggers` (~600), `effects` (~580), `modifiers` (~880), `definitions` (35 `BlockSchema`s — declarative definition blocks, separate from invocable entities), `scopes`, `keyword_block_types`, `transparent_block_types`, `dynamic_variables`.
 3. `lsp::handler` receives LSP requests, uses debounced AST cache (`document_asts`) + loc parse cache (`document_locs`, open docs only) with per-document `CancellationToken` to cancel stale parses; `client_workspace_roots` is captured from `initialize` (`workspaceFolders`, falling back to `rootUri`) and is the only valid source of "the workspace root".
 4. Semantic processing uses centralized `walk_script()` from `rules/visitor.rs` — single AST traversal calls both `AstVisitor` hooks + `ValidationRule::check_assignment`, replacing per-rule recursive walks. Heavy validation is dispatched to `compute_pool` via `ValidationCtx` (`Arc`-wrapped shared fields, `ArcSwap` roots) so the tokio event loop stays free; `run_in_compute_pool` wraps closures in `catch_unwind` and uses a oneshot.
@@ -252,7 +253,7 @@ Top-level modules (`data/`, `lsp/`, `parser/`, `scanner/`, `scope/`, `rules/`, `
 
 ### ScannerData + Config context objects
 
-**Scope:** Scanner data (116 fields: DashMap/DashSet/ArcSwap registries + per-path reverse indexes + event/tech dep graphs) lives in `ScannerData` struct (`data/scanner_data.rs`). Config fields live in `Config` struct (`config.rs`) + `LogLevel` (`log_level.rs`). `Backend` holds both plus `compute_pool` (Rayon), `workspace_roots` / `client_workspace_roots` (ArcSwap), `token_keywords`/`entity_token_context` (ArcSwap), completion cache, and `workspace_problem_uris` bookkeeping.
+**Scope:** Scanner data (116 fields: DashMap/DashSet/ArcSwap registries + per-path reverse indexes + event/tech dep graphs) lives in `ScannerData` struct (`data/scanner_data.rs`). Config fields live in `Config` struct (`config.rs`) + `LogLevel` (`log_level.rs`). `Backend` holds both plus `compute_pool` (Rayon), `workspace_roots` / `client_workspace_roots` (ArcSwap), and the split state owners: `doc_store` (`DocumentStore`: documents/AST/loc caches/cancel tokens), `diagnostics` (`DiagnosticsService`: workspace_problem_uris + publish/clear transitions), `semantic` (`SemanticContext`: token keywords, entity token context, completion entity cache).
 
 **Mutation:** `ScannerData` exposes `set_*` methods per field. `Config` uses a `config_field!` macro for consistent `ArcSwap` accessors + `set_` methods. Underlying fields are not `pub` — callers go through the methods. Config also has `AtomicBool` fields (`workspace_scan_enabled`, `styling_enabled`, `cosmetic_loc_indent`, `scope_validation_enabled`), `AtomicU8` (`log_level`), and regex-vec fields (`ignored_loc_regex`, `ignored_files_regex`).
 
