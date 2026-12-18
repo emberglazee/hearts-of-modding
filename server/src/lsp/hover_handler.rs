@@ -661,33 +661,16 @@ impl Backend {
                             .map(|p| (pk.to_string(), p))
                         })
                         .or_else(|| {
-                            let schema = if crate::data::hoi4_data::is_instance_scoped_body(
+                            let name = crate::data::hoi4_data::definition_owner_for_body(
                                 &chain, &cat_names,
-                            ) {
-                                crate::data::hoi4_data::instance_scoped_schema_name(&cat_names)
-                            } else if crate::data::hoi4_data::is_trait_definition_body(
-                                &chain, &cat_names,
-                            ) {
-                                Some("leader_trait")
-                            } else if crate::data::hoi4_data::is_equipment_body(&chain, &cat_names)
-                            {
-                                Some("equipment")
-                            } else if crate::data::hoi4_data::is_equipment_bonus_group(
-                                &chain, &cat_names,
-                            ) {
-                                Some("equipment_bonus_group")
-                            } else {
-                                None
-                            };
-                            schema.and_then(|name| {
-                                crate::data::hoi4_data::lookup_definition(name)
-                                    .and_then(|d| {
-                                        d.parameters.get(&identifier).or_else(|| {
-                                            d.parameters.get(&identifier.to_ascii_lowercase())
-                                        })
+                            )?;
+                            crate::data::hoi4_data::lookup_definition(name)
+                                .and_then(|d| {
+                                    d.parameters.get(&identifier).or_else(|| {
+                                        d.parameters.get(&identifier.to_ascii_lowercase())
                                     })
-                                    .map(|p| (name.to_string(), p))
-                            })
+                                })
+                                .map(|p| (name.to_string(), p))
                         });
                     if let Some((param_owner, param)) = param_with_owner {
                         let mut p_text =

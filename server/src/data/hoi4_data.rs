@@ -715,6 +715,33 @@ fn parameter_owner_description(
 /// chain key resolves, the same special cases completion offers apply:
 /// instance-scoped bodies, trait definitions, equipment definitions and
 /// equipment-bonus groups.
+/// Definition-schema owner for an instance-scoped / typed body, selected from
+/// the enclosing block key chain + document file categories: instance-scoped
+/// schemas → `instance_scoped_schema_name`, trait definition bodies →
+/// `leader_trait`, equipment bodies → `equipment`, equipment bonus groups →
+/// `equipment_bonus_group`.
+///
+/// Shared single source for hover's parameter owner lookup (the four-branch
+/// cascade it used to re-derive) and any other consumer needing the body's
+/// schema name without resolving parameters.
+pub fn definition_owner_for_body(chain: &[String], file_cats: &[&str]) -> Option<&'static str> {
+    if is_instance_scoped_body(chain, file_cats) {
+        if let Some(name) = instance_scoped_schema_name(file_cats) {
+            return Some(name);
+        }
+    }
+    if is_trait_definition_body(chain, file_cats) {
+        return Some("leader_trait");
+    }
+    if is_equipment_body(chain, file_cats) {
+        return Some("equipment");
+    }
+    if is_equipment_bonus_group(chain, file_cats) {
+        return Some("equipment_bonus_group");
+    }
+    None
+}
+
 pub fn resolve_block_parameters<'a>(
     chain: &'a [String],
     file_cats: &[&str],
