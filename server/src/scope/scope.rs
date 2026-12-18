@@ -639,112 +639,149 @@ fn array_argument<'a>(entries: &'a [ast::Entry], source: &'a str) -> Option<&'a 
 /// Detect the initial scope for a script file based on its path — the SAME
 /// single source of truth used by the validation walker, hover, and completion
 /// so they never diverge on file-type scope inference.
-pub fn initial_scope_for_uri(uri: &str) -> Scope {
-    if uri.contains("/common/abilities/") {
-        Scope::Character
-    } else if uri.contains("/common/characters/") {
-        // Character definition files: `characters = { token = { ... } }`.
-        // The file starts in Country scope so that ROOT resolves to the country
-        // (in a character file THIS is the character, ROOT is its country — see
-        // vanilla `on_add = { IF = { limit = { ROOT = { has_government = ... }`
-        // }). The `characters` wrapper then pushes Character, so every token
-        // body evaluates with THIS = character.
-        Scope::Country
-    } else if uri.contains("/history/countries/") {
-        // History files are evaluated in the country's scope: `capital`, `oob`,
-        // `set_technology`, `add_ideas`, `set_politics`, … at top level.
-        Scope::Country
-    } else if uri.contains("/common/decisions/") {
-        Scope::Country
-    } else if uri.contains("/common/combat_tactics/") || uri.ends_with("/common/combat_tactics.txt")
-    {
-        // Tactic bodies evaluate in a combined Country+Unit context (the engine
-        // provides both the country and the combatant). Modelled as Combatant so
-        // triggers valid in either scope are accepted.
-        Scope::Combatant
-    } else if uri.contains("/common/profile_pictures/")
-        || uri.contains("/common/profile_backgrounds/")
-    {
-        // Data-only definition files (cosmetic/profile assets). No trigger/effect
-        // evaluation; treat bodies as modifier/property bags to avoid false HOM004.
-        Scope::ModifierBag
-    } else if uri.contains("/common/aces/") {
-        Scope::Ace
-    } else if uri.contains("/common/units/") {
-        // Unit type definitions (common/units/*.txt) — top level is
-        // `sub_units = { ... }` with unit type blocks. No trigger/effect
-        // evaluation at the top level, so Global is appropriate.
-        // This ensures files are classified consistently with other definition files.
-        Scope::Global
-    } else if uri.contains("/common/technology_tags/") {
-        // Top level of technology-tags files holds only the
-        // technology_categories / technology_folders declaration blocks.
-        // A dedicated scope (not Global) keeps country triggers/effects out
-        // of top-level completion and flags stray ones via HOM004.
-        Scope::TechnologyTags
-    } else if uri.contains("/common/technologies/") {
-        // Technology/doctrine definition files. Children of `technologies`
-        // are tech definitions; trigger/effect bodies only appear inside
-        // nested evaluation blocks (ai_will_do, available, on_research_complete).
-        Scope::Technologies
-    } else if uri.contains("/common/ai_faction_theaters/")
-        || uri.contains("/common/ai_focuses/")
-        || uri.contains("/common/ai_navy/taskforce/")
-        || uri.contains("/common/ai_equipment/")
-        || uri.contains("/common/ai_strategy/")
-        || uri.contains("/common/ai_strategy_plans/")
-        || uri.contains("/common/ai_templates/")
-    {
-        // Mapped to Country to avoid false positives (no scanners yet).
-        Scope::Country
-    } else if uri.contains("/common/on_actions/") {
-        // `common/on_actions/` only ever holds `on_actions = { on_* = { ... } }`.
-        // Starting from `OnActions` instead of `Global` removes the misleading
-        // `Global > On Actions` prefix the editor was showing.
-        Scope::OnActions
-    } else if uri.contains("/common/scripted_effects/") {
-        // Scripted effects are polymorphic — the top-level `my_effect = { }`
-        // body runs in the caller's scope. This structural scope skips HOM004
-        // at the top level (like ModifierBag) but still lets explicit
-        // iterators (every_state, every_country, etc.) push correct scopes.
-        Scope::ScriptedEffect
-    } else if uri.contains("/common/scripted_triggers/") {
-        // Same semantics as scripted_effects — polymorphic triggers.
-        Scope::ScriptedTrigger
-    } else if uri.contains("/history/units/") {
-        // Order-of-battle files. Top level is country script:
-        // `division_template = { ... }`, `add_equipment_production = { ... }`,
-        // plus bare `has_government` / `original_tag` conditions. Starting at
-        // Global turned 6.8k valid OOB lines into HOM004.
-        Scope::Country
-    } else if uri.contains("/common/scripted_localisation/") {
-        // `defined_text` bodies are polymorphic — see `ScriptedLocalisation`.
-        Scope::ScriptedLocalisation
-    } else if uri.contains("/common/autonomous_states/")
-        || uri.contains("/common/bop/")
-        || uri.contains("/common/factions/")
-        || uri.contains("/common/doctrines/")
-        || uri.contains("/common/military_industrial_organization/")
-        || uri.contains("/common/special_projects/")
-        || uri.contains("/common/raids/")
-        || uri.contains("/common/operations/")
-        || uri.contains("/common/intelligence_agencies/")
-        || uri.contains("/common/technology_sharing/")
-        || uri.contains("/common/collections/")
-        || uri.contains("/common/focus_inlay_windows/")
-        || uri.contains("/common/operation_phases/")
-        || uri.contains("/common/wargoals/")
-        || uri.contains("/common/resistance_activity/")
-    {
-        // Country-evaluated definition families: their bodies hold country
-        // triggers (`available`, `allowed`, `visible`, `enable`, `limit`,
-        // `original_tag`) inside transparent blocks, so the definition block
-        // itself is what has to carry the scope. Falling through to Global made
-        // every one of them a HOM004 false positive.
-        Scope::Country
-    } else {
-        Scope::Global
+/// File-scope rule: first matching row in [`FILE_SCOPE_RULES`] picks the
+/// initial `Scope` for a document. A row matches when the URI contains any
+/// `dirs` entry or ends with any `suffixes` entry.
+pub(crate) struct FileScopeRule {
+    pub dirs: &'static [&'static str],
+    pub suffixes: &'static [&'static str],
+    pub scope: Scope,
+}
+
+impl FileScopeRule {
+    fn matches(&self, uri: &str) -> bool {
+        self.dirs.iter().any(|d| uri.contains(d)) || self.suffixes.iter().any(|s| uri.ends_with(s))
     }
+}
+
+/// Ordered file-scope rules for [`initial_scope_for_uri`] (first match wins;
+/// fallback `Scope::Global`). One row per engine directory family — adding a
+/// file family adds a row here instead of editing a 100-line if-chain.
+pub(crate) const FILE_SCOPE_RULES: &[FileScopeRule] = &[
+    // Abilities evaluate in character scope.
+    FileScopeRule {
+        dirs: &["/common/abilities/"],
+        suffixes: &[],
+        scope: Scope::Character,
+    },
+    // Character definitions start in Country scope: ROOT is the country, THIS
+    // the character; the `characters` wrapper pushes Character.
+    FileScopeRule {
+        dirs: &["/common/characters/"],
+        suffixes: &[],
+        scope: Scope::Country,
+    },
+    // History files: `capital`, `oob`, `set_technology`, ... at top level.
+    FileScopeRule {
+        dirs: &["/history/countries/", "/common/decisions/"],
+        suffixes: &[],
+        scope: Scope::Country,
+    },
+    // Combat tactics evaluate in a combined Country+Unit context.
+    FileScopeRule {
+        dirs: &["/common/combat_tactics/"],
+        suffixes: &["/common/combat_tactics.txt"],
+        scope: Scope::Combatant,
+    },
+    // Data-only cosmetic/profile assets — modifier/property bags.
+    FileScopeRule {
+        dirs: &["/common/profile_pictures/", "/common/profile_backgrounds/"],
+        suffixes: &[],
+        scope: Scope::ModifierBag,
+    },
+    FileScopeRule {
+        dirs: &["/common/aces/"],
+        suffixes: &[],
+        scope: Scope::Ace,
+    },
+    // Unit type definitions: `sub_units = { ... }`; no top-level trigger eval.
+    FileScopeRule {
+        dirs: &["/common/units/"],
+        suffixes: &[],
+        scope: Scope::Global,
+    },
+    // Technology tag declarations only.
+    FileScopeRule {
+        dirs: &["/common/technology_tags/"],
+        suffixes: &[],
+        scope: Scope::TechnologyTags,
+    },
+    // Technology/doctrine definitions.
+    FileScopeRule {
+        dirs: &["/common/technologies/"],
+        suffixes: &[],
+        scope: Scope::Technologies,
+    },
+    // AI definition families mapped to Country (no scanners yet).
+    FileScopeRule {
+        dirs: &[
+            "/common/ai_faction_theaters/",
+            "/common/ai_focuses/",
+            "/common/ai_navy/taskforce/",
+            "/common/ai_equipment/",
+            "/common/ai_strategy/",
+            "/common/ai_strategy_plans/",
+            "/common/ai_templates/",
+        ],
+        suffixes: &[],
+        scope: Scope::Country,
+    },
+    // `on_actions = { on_* = { ... } }` only.
+    FileScopeRule {
+        dirs: &["/common/on_actions/"],
+        suffixes: &[],
+        scope: Scope::OnActions,
+    },
+    // Polymorphic scripted effects/triggers (structural scopes).
+    FileScopeRule {
+        dirs: &["/common/scripted_effects/"],
+        suffixes: &[],
+        scope: Scope::ScriptedEffect,
+    },
+    FileScopeRule {
+        dirs: &["/common/scripted_triggers/"],
+        suffixes: &[],
+        scope: Scope::ScriptedTrigger,
+    },
+    FileScopeRule {
+        dirs: &["/history/units/"],
+        suffixes: &[],
+        scope: Scope::Country,
+    },
+    FileScopeRule {
+        dirs: &["/common/scripted_localisation/"],
+        suffixes: &[],
+        scope: Scope::ScriptedLocalisation,
+    },
+    // Country-evaluated definition families (eligible blocks carry the scope).
+    FileScopeRule {
+        dirs: &[
+            "/common/autonomous_states/",
+            "/common/bop/",
+            "/common/factions/",
+            "/common/doctrines/",
+            "/common/military_industrial_organization/",
+            "/common/special_projects/",
+            "/common/raids/",
+            "/common/operations/",
+            "/common/intelligence_agencies/",
+            "/common/technology_sharing/",
+            "/common/collections/",
+            "/common/focus_inlay_windows/",
+            "/common/operation_phases/",
+            "/common/wargoals/",
+            "/common/resistance_activity/",
+        ],
+        suffixes: &[],
+        scope: Scope::Country,
+    },
+];
+
+pub fn initial_scope_for_uri(uri: &str) -> Scope {
+    FILE_SCOPE_RULES
+        .iter()
+        .find(|rule| rule.matches(uri))
+        .map_or(Scope::Global, |rule| rule.scope)
 }
 
 pub struct ScopeStack {
@@ -1718,6 +1755,110 @@ mod tests {
         assert_eq!(Scope::pick_inferred_scope(&[]), Scope::Global);
         assert_eq!(
             Scope::pick_inferred_scope(&[Scope::ModifierBag, Scope::Unknown]),
+            Scope::Global
+        );
+    }
+    #[test]
+    fn file_scope_rule_table_parity() {
+        use super::{FILE_SCOPE_RULES, Scope, initial_scope_for_uri};
+        let expected: &[(&[&str], &[&str], Scope)] = &[
+            (&["/common/abilities/"], &[], Scope::Character),
+            (&["/common/characters/"], &[], Scope::Country),
+            (
+                &["/history/countries/", "/common/decisions/"],
+                &[],
+                Scope::Country,
+            ),
+            (
+                &["/common/combat_tactics/"],
+                &["/common/combat_tactics.txt"],
+                Scope::Combatant,
+            ),
+            (
+                &["/common/profile_pictures/", "/common/profile_backgrounds/"],
+                &[],
+                Scope::ModifierBag,
+            ),
+            (&["/common/aces/"], &[], Scope::Ace),
+            (&["/common/units/"], &[], Scope::Global),
+            (&["/common/technology_tags/"], &[], Scope::TechnologyTags),
+            (&["/common/technologies/"], &[], Scope::Technologies),
+            (
+                &[
+                    "/common/ai_faction_theaters/",
+                    "/common/ai_focuses/",
+                    "/common/ai_navy/taskforce/",
+                    "/common/ai_equipment/",
+                    "/common/ai_strategy/",
+                    "/common/ai_strategy_plans/",
+                    "/common/ai_templates/",
+                ],
+                &[],
+                Scope::Country,
+            ),
+            (&["/common/on_actions/"], &[], Scope::OnActions),
+            (&["/common/scripted_effects/"], &[], Scope::ScriptedEffect),
+            (&["/common/scripted_triggers/"], &[], Scope::ScriptedTrigger),
+            (&["/history/units/"], &[], Scope::Country),
+            (
+                &["/common/scripted_localisation/"],
+                &[],
+                Scope::ScriptedLocalisation,
+            ),
+            (
+                &[
+                    "/common/autonomous_states/",
+                    "/common/bop/",
+                    "/common/factions/",
+                    "/common/doctrines/",
+                    "/common/military_industrial_organization/",
+                    "/common/special_projects/",
+                    "/common/raids/",
+                    "/common/operations/",
+                    "/common/intelligence_agencies/",
+                    "/common/technology_sharing/",
+                    "/common/collections/",
+                    "/common/focus_inlay_windows/",
+                    "/common/operation_phases/",
+                    "/common/wargoals/",
+                    "/common/resistance_activity/",
+                ],
+                &[],
+                Scope::Country,
+            ),
+        ];
+        assert_eq!(FILE_SCOPE_RULES.len(), expected.len());
+        for (i, (dirs, suffixes, scope)) in expected.iter().enumerate() {
+            assert_eq!(FILE_SCOPE_RULES[i].dirs, *dirs, "row {i} dirs");
+            assert_eq!(FILE_SCOPE_RULES[i].suffixes, *suffixes, "row {i} suffixes");
+            assert_eq!(FILE_SCOPE_RULES[i].scope, *scope, "row {i} scope");
+        }
+        for (dirs, suffixes, scope) in expected {
+            for dir in dirs.iter() {
+                assert_eq!(
+                    initial_scope_for_uri(&format!("/mod{dir}00_probe.txt")),
+                    *scope,
+                    "{dir}"
+                );
+            }
+            for suffix in suffixes.iter() {
+                assert_eq!(
+                    initial_scope_for_uri(&format!("/mod{suffix}")),
+                    *scope,
+                    "{suffix}"
+                );
+            }
+        }
+        assert_eq!(
+            initial_scope_for_uri("file:///mod/common/units/equipment/00_equipment.txt"),
+            Scope::Global
+        );
+        assert_eq!(
+            initial_scope_for_uri("file:///mod/common/ideas/00_ideas.txt"),
+            Scope::Global
+        );
+        assert_eq!(
+            initial_scope_for_uri("file:///mod/events/00_events.txt"),
             Scope::Global
         );
     }
