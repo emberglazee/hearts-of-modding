@@ -77,6 +77,7 @@ server/src/
 │   ├── mod.rs
 │   ├── handler.rs        # impl LanguageServer for Backend — all LSP protocol handlers
 │   ├── capabilities.rs   # Server capability advert + semantic-token legend (one table; server_capabilities())
+│   ├── diagnostics_service.rs # DiagnosticsService: workspace_problem_uris bookkeeping + publish/clear transitions (open-doc vs workspace-owned)
 │   ├── semantic_tokens.rs # Context-aware highlighting (script, .yml loc, .csv map files)
 │   ├── inlay_hint_handler.rs # Inlay hints (idea prefix, loc previews/missing, @constants, translation overlay)
 │   ├── folding_range_handler.rs # Folding ranges from live text (braces, comments, sections)

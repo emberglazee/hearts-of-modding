@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use arc_swap::ArcSwap;
 use rustc_hash::FxHashMap;
 
-use dashmap::{DashMap, DashSet};
+use dashmap::DashMap;
 use tower_lsp_server::Client;
 use tower_lsp_server::ls_types::*;
 
@@ -218,7 +218,8 @@ pub(crate) struct Backend {
     /// errors fixed outside the editor (git checkout, find-and-replace,
     /// dependency fixes) actually clear for unopened files. Drained the same
     /// way when the workspace scan is toggled off.
-    pub(crate) workspace_problem_uris: DashSet<String>,
+    /// Diagnostic publication + workspace-problem bookkeeping (publish/clear transitions).
+    pub(crate) diagnostics: crate::lsp::diagnostics_service::DiagnosticsService,
 }
 
 impl Backend {
@@ -241,8 +242,10 @@ impl Backend {
             .thread_name(|i| format!("hom-scan-{i}"))
             .build()
             .expect("rayon scan pool");
+        let diagnostics = crate::lsp::diagnostics_service::DiagnosticsService::new(client.clone());
         Backend {
             client,
+            diagnostics,
             doc_store: Arc::new(crate::document::DocumentStore::new()),
             scanner_data: Arc::new(ScannerData::new()),
             config: Arc::new(Config::new()),
@@ -260,7 +263,6 @@ impl Backend {
             entity_token_context: ArcSwap::from_pointee(HashMap::new()),
             completion_entity_cache: ArcSwap::from_pointee(Vec::new()),
             completion_cache_dirty: AtomicBool::new(true),
-            workspace_problem_uris: DashSet::new(),
         }
     }
 }
@@ -621,14 +623,11 @@ impl Backend {
         // forever (fixed via git checkout, find-and-replace, or deleted), so
         // publish `[]` for every previously-flagged URI that came back clean
         // — or vanished from the scan entirely.
-        let previous: HashSet<String> = self
-            .workspace_problem_uris
-            .iter()
-            .map(|entry| entry.clone())
-            .collect();
+        let previous: HashSet<String> = self.diagnostics.marked_uris();
         for uri_str in cleared_problem_uris(&previous, &current_problems) {
-            self.workspace_problem_uris.remove(&uri_str);
-            self.publish_workspace_clear(&uri_str).await;
+            self.diagnostics
+                .clear_workspace_problem(&uri_str, &self.documents)
+                .await;
         }
 
         // ── Phase 3: Deferred diagnostics with pacing ─────────────────
@@ -643,13 +642,13 @@ impl Backend {
             // its old error (or hides an unsaved mistake) until the next
             // keystroke. `publish_workspace_clear` skips open documents for the
             // same reason, so a scan must not write them either.
-            if self.documents.contains_key(uri.as_str()) {
+            if !self
+                .diagnostics
+                .publish_workspace_result(uri.clone(), diags.clone(), &self.documents)
+                .await
+            {
                 continue;
             }
-            self.client
-                .publish_diagnostics(uri.clone(), diags.clone(), None)
-                .await;
-            self.workspace_problem_uris.insert(uri.as_str().to_string());
             // Throttle: every 100 files, yield so VS Code can drain its
             // socket buffer and the transport doesn't block on write().
             if i > 0 && i % 100 == 0 {
@@ -674,71 +673,6 @@ impl Backend {
                 ),
             )
             .await;
-    }
-
-    /// Publish an empty diagnostic array for a workspace-scan URI, releasing
-    /// it from [`Backend::workspace_problem_uris`]' ownership. Open documents
-    /// are skipped: their visible diagnostics were last written by
-    /// `validate_document` from the live buffer, and a disk-based pass must
-    /// not wipe dirty-buffer state (the next keystroke revalidates anyway).
-    async fn publish_workspace_clear(&self, uri_str: &str) {
-        if self.documents.contains_key(uri_str) {
-            return;
-        }
-        if let Ok(uri) = uri_str.parse::<Uri>() {
-            self.client.publish_diagnostics(uri, Vec::new(), None).await;
-        }
-    }
-
-    /// True when nothing can ever publish diagnostics for `uri` again: the
-    /// `file:` path behind it no longer exists, or the buffer is `untitled:`
-    /// and closed for good. VS Code keeps the LAST `publishDiagnostics`
-    /// payload for a closed file in the Problems panel until something
-    /// publishes again (push mode — the client's close-time cleanup only
-    /// covers pull mode), so a URI with no publisher left keeps a ghost entry
-    /// until the extension host restarts.
-    ///
-    /// Deliberately conservative about other schemes: a `file:` existence
-    /// check means nothing for remote filesystems, so their last publish is
-    /// kept rather than guessed at. `to_file_path()` does not validate the
-    /// scheme (ls-types documents the caller must), hence the explicit gate.
-    pub(crate) fn diagnostics_orphaned(uri: &Uri) -> bool {
-        let scheme = uri.scheme();
-        if scheme.as_str().eq_ignore_ascii_case("untitled") {
-            true
-        } else if scheme.as_str().eq_ignore_ascii_case("file") {
-            !uri.to_file_path().is_some_and(|path| path.exists())
-        } else {
-            false
-        }
-    }
-
-    /// Publish `[]` for `uri` and drop it from
-    /// [`Backend::workspace_problem_uris`], releasing the Problems-panel
-    /// entry. Callers decide WHEN it is safe (close of an orphaned URI,
-    /// deletion of a closed URI); this only does the release.
-    pub(crate) async fn clear_uri_diagnostics(&self, uri: &Uri) {
-        self.client
-            .publish_diagnostics(uri.clone(), Vec::new(), None)
-            .await;
-        self.workspace_problem_uris.remove(uri.as_str());
-    }
-
-    /// Publish `[]` for every URI with outstanding workspace-scan problems and
-    /// drain the set. Called when the workspace scan is toggled off, so the
-    /// Problems panel doesn't keep stale entries no re-scan will ever clear.
-    /// Open documents are skipped — the config-change re-validation right
-    /// after repopulates their real diagnostics.
-    pub(crate) async fn clear_workspace_problem_diagnostics(&self) {
-        let uris: Vec<String> = self
-            .workspace_problem_uris
-            .iter()
-            .map(|entry| entry.clone())
-            .collect();
-        self.workspace_problem_uris.clear();
-        for uri_str in uris {
-            self.publish_workspace_clear(&uri_str).await;
-        }
     }
 
     pub(crate) async fn collect_workspace_files(&self, roots: &[std::path::PathBuf]) {
@@ -808,17 +742,12 @@ impl Backend {
             };
 
         for (i, (uri, diagnostics)) in results.into_iter().enumerate() {
-            if self.documents.contains_key(uri.as_str()) {
+            if !self
+                .diagnostics
+                .publish_workspace_result(uri, diagnostics, &self.documents)
+                .await
+            {
                 continue;
-            }
-            let empty = diagnostics.is_empty();
-            self.client
-                .publish_diagnostics(uri.clone(), diagnostics, None)
-                .await;
-            if empty {
-                self.workspace_problem_uris.remove(uri.as_str());
-            } else {
-                self.workspace_problem_uris.insert(uri.as_str().to_string());
             }
             // Same throttle as the scan: let VS Code drain its socket.
             if i > 0 && i % 100 == 0 {
@@ -928,8 +857,8 @@ impl Backend {
             .await;
         }
 
-        self.client
-            .publish_diagnostics(uri, diagnostics, None)
+        self.diagnostics
+            .publish_open_document(uri, diagnostics)
             .await;
     }
 

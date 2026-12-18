@@ -48,7 +48,6 @@ mod tests {
         // close/delete handlers release its Problems-panel entry. URIs with a
         // live backing (file on disk) or an unknown scheme (remote FS, where a
         // local existence check means nothing) must NOT.
-        use crate::backend::Backend;
         use std::str::FromStr;
         use tower_lsp_server::ls_types::Uri;
 
@@ -56,26 +55,26 @@ mod tests {
             .parse()
             .unwrap();
         assert!(
-            Backend::diagnostics_orphaned(&gone),
+            crate::lsp::diagnostics_service::DiagnosticsService::orphaned(&gone),
             "deleted file must read orphaned"
         );
 
         let untitled: Uri = "untitled:Untitled-1".parse().unwrap();
         assert!(
-            Backend::diagnostics_orphaned(&untitled),
+            crate::lsp::diagnostics_service::DiagnosticsService::orphaned(&untitled),
             "untitled must read orphaned"
         );
 
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         let existing = Uri::from_file_path(&manifest).unwrap();
         assert!(
-            !Backend::diagnostics_orphaned(&existing),
+            !crate::lsp::diagnostics_service::DiagnosticsService::orphaned(&existing),
             "file that exists on disk must keep its entries"
         );
 
         let remote = Uri::from_str("https://example.com/x.txt").unwrap();
         assert!(
-            !Backend::diagnostics_orphaned(&remote),
+            !crate::lsp::diagnostics_service::DiagnosticsService::orphaned(&remote),
             "unknown schemes must be left alone, not guessed at"
         );
     }

@@ -10,6 +10,7 @@ use crate::data::entity_lookup;
 use crate::document::DocKind;
 use crate::lsp::call_hierarchy;
 use crate::lsp::capabilities::server_capabilities;
+use crate::lsp::diagnostics_service::DiagnosticsService;
 use crate::lsp::document_highlight_handler;
 use crate::lsp::document_link_handler;
 use crate::lsp::document_symbols;
@@ -623,7 +624,9 @@ impl LanguageServer for Backend {
                             // Toggling off orphans every Problems entry the
                             // last scan published — no re-scan will ever clear
                             // them, so broadcast `[]` now.
-                            self.clear_workspace_problem_diagnostics().await;
+                            self.diagnostics
+                                .clear_all_workspace_problems(&self.documents)
+                                .await;
                         }
                     }
                 }
@@ -1006,8 +1009,10 @@ impl LanguageServer for Backend {
         // publish ghosts until the extension host restarts. Clear it here.
         // Files that still exist keep their panel entries: real problems in a
         // closed file stay visible, and the workspace scan owns those URIs.
-        if Backend::diagnostics_orphaned(&params.text_document.uri) {
-            self.clear_uri_diagnostics(&params.text_document.uri).await;
+        if DiagnosticsService::orphaned(&params.text_document.uri) {
+            self.diagnostics
+                .clear_uri_diagnostics(&params.text_document.uri)
+                .await;
         }
         self.documents.remove(&uri);
         self.document_asts.remove(&uri);
@@ -1103,9 +1108,9 @@ impl LanguageServer for Backend {
                             );
                             self.scanner_data.workspace_files.remove(path_str.as_str());
                             if !self.documents.contains_key(uri.as_str())
-                                && Backend::diagnostics_orphaned(uri)
+                                && DiagnosticsService::orphaned(uri)
                             {
-                                self.clear_uri_diagnostics(uri).await;
+                                self.diagnostics.clear_uri_diagnostics(uri).await;
                             }
                         }
                     }
@@ -1125,9 +1130,9 @@ impl LanguageServer for Backend {
                     // the tab is still open its buffer diagnostics stay (the
                     // user sees that content; didClose clears it later).
                     if !self.documents.contains_key(uri.as_str())
-                        && Backend::diagnostics_orphaned(uri)
+                        && DiagnosticsService::orphaned(uri)
                     {
-                        self.clear_uri_diagnostics(uri).await;
+                        self.diagnostics.clear_uri_diagnostics(uri).await;
                     }
                 }
                 _ => {}
