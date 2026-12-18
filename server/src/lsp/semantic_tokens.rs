@@ -93,81 +93,17 @@ impl SemanticTokenContext {
 /// Map an entity kind to its semantic token type index.
 /// Each entity kind gets a distinct type so the theme can color them differently.
 fn entity_kind_to_token_type(kind: EntityKind) -> u32 {
-    match kind {
-        // Callable/behavioural constructs → Function
-        EntityKind::ScriptedTrigger
-        | EntityKind::ScriptedEffect
-        | EntityKind::ScriptedLoc
-        | EntityKind::Ability
-        | EntityKind::AdjacencyRule => TokenType::Function as u32,
-
-        // Named categories → Enum
-        EntityKind::Ideology
-        | EntityKind::SoundCategory
-        | EntityKind::StateCategory
-        | EntityKind::DecisionCategory
-        | EntityKind::TechnologyTag => TokenType::Enum as u32,
-
-        // Members of named categories → EnumMember
-        EntityKind::SubIdeology | EntityKind::ColorCode | EntityKind::Resource => {
-            TokenType::EnumMember as u32
-        }
-
-        // Data structures → Struct
-        EntityKind::Trait
-        | EntityKind::Character
-        | EntityKind::Building
-        | EntityKind::Equipment => TokenType::Struct as u32,
-
-        // Named concept definitions → Class
-        EntityKind::Idea
-        | EntityKind::AiArea
-        | EntityKind::AiStrategyPlan
-        | EntityKind::Technology => TokenType::Class as u32,
-
-        // Narrative / event-like → Event
-        EntityKind::Event | EntityKind::Focus | EntityKind::Achievement => TokenType::Event as u32,
-
-        // Asset references → Property
-        EntityKind::Sprite
-        | EntityKind::MusicAsset
-        | EntityKind::MusicStation
-        | EntityKind::Song
-        | EntityKind::Sound
-        | EntityKind::SoundEffect
-        | EntityKind::Falloff
-        | EntityKind::Portrait
-        | EntityKind::CustomModifier
-        | EntityKind::ModifierMapping => TokenType::Property as u32,
-
-        // Identifiers → Type
-        EntityKind::CountryTag
-        | EntityKind::StrategicRegion
-        | EntityKind::State
-        | EntityKind::Province => TokenType::Type as u32,
-
-        // Variables
-        EntityKind::Variable | EntityKind::EventTarget => TokenType::Variable as u32,
-        // Arrays — distinct from scalars: Type (teal) for `array = my_array`
-        // vs Variable (blue) for `var = my_var`. Builtins and user arrays
-        // both map here so `faction_members` etc. highlight correctly.
-        EntityKind::Array => TokenType::Type as u32,
-
-        // Localization entries → String
-        EntityKind::Localization => TokenType::String as u32,
-
-        // Unit type names (infantry, engineer, etc.) → Type (teal/green)
-        EntityKind::OobDivisionTemplate | EntityKind::OobFleet | EntityKind::UnitType => {
-            TokenType::Type as u32
-        }
-
-        // Intelligence operations → Class for the operation definition and
-        // EnumMember for its phase/token members (like SubIdeology).
-        EntityKind::Operation => TokenType::Class as u32,
-        EntityKind::OperationPhase | EntityKind::OperationToken => TokenType::EnumMember as u32,
-
-        // Fallback for any unexpected kind
-        _ => TokenType::Type as u32,
+    match kind.semantic_role() {
+        crate::data::entity_lookup::SemanticRole::Function => TokenType::Function as u32,
+        crate::data::entity_lookup::SemanticRole::Enum => TokenType::Enum as u32,
+        crate::data::entity_lookup::SemanticRole::EnumMember => TokenType::EnumMember as u32,
+        crate::data::entity_lookup::SemanticRole::Struct => TokenType::Struct as u32,
+        crate::data::entity_lookup::SemanticRole::Class => TokenType::Class as u32,
+        crate::data::entity_lookup::SemanticRole::Event => TokenType::Event as u32,
+        crate::data::entity_lookup::SemanticRole::Property => TokenType::Property as u32,
+        crate::data::entity_lookup::SemanticRole::Type => TokenType::Type as u32,
+        crate::data::entity_lookup::SemanticRole::Variable => TokenType::Variable as u32,
+        crate::data::entity_lookup::SemanticRole::String => TokenType::String as u32,
     }
 }
 

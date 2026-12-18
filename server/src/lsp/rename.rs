@@ -167,6 +167,9 @@ async fn find_symbol_at_position(
 ) -> Option<RenameableSymbol> {
     let lookup = crate::data::entity_lookup::EntityLookup::new(data);
     if let Some((kind, _, name)) = lookup.entity_at(path, content, *position) {
+        if !kind.is_renameable() {
+            return None;
+        }
         return Some(match kind {
             crate::data::entity_lookup::EntityKind::Event => RenameableSymbol::Event(name),
             crate::data::entity_lookup::EntityKind::ScriptedTrigger => {
@@ -180,7 +183,7 @@ async fn find_symbol_at_position(
             crate::data::entity_lookup::EntityKind::Variable => RenameableSymbol::Variable(name),
             crate::data::entity_lookup::EntityKind::Ability => RenameableSymbol::Ability(name),
             crate::data::entity_lookup::EntityKind::ColorCode => RenameableSymbol::ColorCode(name),
-            _ => return None,
+            _ => unreachable!("is_renameable guarantees a renameable kind"),
         });
     }
     None

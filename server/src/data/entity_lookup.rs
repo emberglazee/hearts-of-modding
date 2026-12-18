@@ -75,7 +75,120 @@ pub enum EntityKind {
     OperationToken,
 }
 
-impl EntityKind {}
+/// Semantic-token role of an entity kind. `lsp::semantic_tokens` maps each
+/// role to its legend index; keeping the classification on the data side puts
+/// colour metadata next to `EntityKind` (the start of the `EntitySpec` seam).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SemanticRole {
+    Function,
+    Enum,
+    EnumMember,
+    Struct,
+    Class,
+    Event,
+    Property,
+    Type,
+    Variable,
+    String,
+}
+
+impl EntityKind {
+    /// Semantic-token role for this kind (drives the colour of definition and
+    /// reference tokens in semantic tokens).
+    pub(crate) fn semantic_role(self) -> SemanticRole {
+        match self {
+            // Callable/behavioural constructs → Function
+            EntityKind::ScriptedTrigger
+            | EntityKind::ScriptedEffect
+            | EntityKind::ScriptedLoc
+            | EntityKind::Ability
+            | EntityKind::AdjacencyRule => SemanticRole::Function,
+
+            // Named categories → Enum
+            EntityKind::Ideology
+            | EntityKind::SoundCategory
+            | EntityKind::StateCategory
+            | EntityKind::DecisionCategory
+            | EntityKind::TechnologyTag => SemanticRole::Enum,
+
+            // Members of named categories → EnumMember
+            EntityKind::SubIdeology | EntityKind::ColorCode | EntityKind::Resource => {
+                SemanticRole::EnumMember
+            }
+
+            // Data structures → Struct
+            EntityKind::Trait
+            | EntityKind::Character
+            | EntityKind::Building
+            | EntityKind::Equipment => SemanticRole::Struct,
+
+            // Named concept definitions → Class
+            EntityKind::Idea
+            | EntityKind::AiArea
+            | EntityKind::AiStrategyPlan
+            | EntityKind::Technology
+            | EntityKind::Operation => SemanticRole::Class,
+
+            // Narrative / event-like → Event
+            EntityKind::Event | EntityKind::Focus | EntityKind::Achievement => SemanticRole::Event,
+
+            // Asset references → Property
+            EntityKind::Sprite
+            | EntityKind::MusicAsset
+            | EntityKind::MusicStation
+            | EntityKind::Song
+            | EntityKind::Sound
+            | EntityKind::SoundEffect
+            | EntityKind::Falloff
+            | EntityKind::Portrait
+            | EntityKind::CustomModifier
+            | EntityKind::ModifierMapping => SemanticRole::Property,
+
+            // Identifiers → Type
+            EntityKind::CountryTag
+            | EntityKind::StrategicRegion
+            | EntityKind::State
+            | EntityKind::Province => SemanticRole::Type,
+
+            EntityKind::Variable | EntityKind::EventTarget => SemanticRole::Variable,
+
+            // Arrays — distinct from scalars: Type for `array = my_array` vs
+            // Variable for `var = my_var`. Builtins and user arrays both.
+            EntityKind::Array => SemanticRole::Type,
+
+            EntityKind::Localization => SemanticRole::String,
+
+            // Unit type names (infantry, engineer, ...) → Type
+            EntityKind::OobDivisionTemplate | EntityKind::OobFleet | EntityKind::UnitType => {
+                SemanticRole::Type
+            }
+
+            // Intelligence operation phase/token members → EnumMember
+            EntityKind::OperationPhase | EntityKind::OperationToken => SemanticRole::EnumMember,
+
+            // Fallback for any unexpected kind
+            _ => SemanticRole::Type,
+        }
+    }
+
+    /// True for the symbol families the rename capability edits
+    /// (`Event`, `ScriptedTrigger`, `ScriptedEffect`, `Idea`, `Character`,
+    /// `Variable`, `Ability`, `ColorCode`). Single source for rename
+    /// eligibility (`lsp::rename`).
+    pub(crate) fn is_renameable(self) -> bool {
+        matches!(
+            self,
+            EntityKind::Event
+                | EntityKind::ScriptedTrigger
+                | EntityKind::ScriptedEffect
+                | EntityKind::Idea
+                | EntityKind::Character
+                | EntityKind::Variable
+                | EntityKind::Ability
+                | EntityKind::ColorCode
+        )
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct EntityLocation {
@@ -741,6 +854,50 @@ mod tests {
         }
         assert_eq!(locations.len(), 1, "goto must resolve state 422");
         assert_eq!(locations[0].kind, EntityKind::State);
+    }
+
+    #[test]
+    fn renameable_entities_are_the_eight_rename_symbols() {
+        for kind in [
+            EntityKind::Event,
+            EntityKind::ScriptedTrigger,
+            EntityKind::ScriptedEffect,
+            EntityKind::Idea,
+            EntityKind::Character,
+            EntityKind::Variable,
+            EntityKind::Ability,
+            EntityKind::ColorCode,
+        ] {
+            assert!(kind.is_renameable(), "{kind:?} must be renameable");
+        }
+        for kind in [
+            EntityKind::Trait,
+            EntityKind::Focus,
+            EntityKind::Technology,
+            EntityKind::OperationPhase,
+        ] {
+            assert!(!kind.is_renameable(), "{kind:?} must not be renameable");
+        }
+    }
+
+    #[test]
+    fn semantic_roles_cover_the_legend() {
+        assert_eq!(EntityKind::Ability.semantic_role(), SemanticRole::Function);
+        assert_eq!(EntityKind::Ideology.semantic_role(), SemanticRole::Enum);
+        assert_eq!(
+            EntityKind::OperationToken.semantic_role(),
+            SemanticRole::EnumMember
+        );
+        assert_eq!(EntityKind::Building.semantic_role(), SemanticRole::Struct);
+        assert_eq!(EntityKind::Technology.semantic_role(), SemanticRole::Class);
+        assert_eq!(EntityKind::Event.semantic_role(), SemanticRole::Event);
+        assert_eq!(EntityKind::Sprite.semantic_role(), SemanticRole::Property);
+        assert_eq!(EntityKind::UnitType.semantic_role(), SemanticRole::Type);
+        assert_eq!(EntityKind::Variable.semantic_role(), SemanticRole::Variable);
+        assert_eq!(
+            EntityKind::Localization.semantic_role(),
+            SemanticRole::String
+        );
     }
 }
 
