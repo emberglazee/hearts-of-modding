@@ -59,6 +59,7 @@ server/src/
 ├── lib.rs                # (empty — binary crate; tests live in --bin hom-lsp)
 ├── cli_analyze.rs        # in-process `hom-lsp analyze` over a private socket (same Backend, no transport setup)
 ├── backend.rs            # Backend struct + ValidationCtx (both Deref → shared DocumentStore) + compute_pool (Rayon) + entity/completion caches
+├── validation_engine.rs  # ValidationCtx pipeline: validate_content (per-kind validators), check_semantic, check_styling, parse-error mapper
 ├── semantic_context.rs   # SemanticContext: base/token keywords (ArcSwap), entity token context, lazy completion-entity cache
 ├── config.rs             # Config struct (ArcSwap + AtomicBool + AtomicU8 log_level + Regex fields)
 ├── document.rs           # Document layer: DocKind/classify_doc_kind, is_line_data_uri, DocumentSnapshot + DocView (Arc text, lazy LineIndex/RangeMapper), Backend::doc_view, DocumentStore (buffers, AST/loc caches, parse cancel tokens, debounce helpers)
