@@ -14,7 +14,7 @@ use tower_lsp_server::ls_types::*;
 
 use crate::backend::{
     Backend, ValidationCtx, check_province_terrain_csv, non_ascii_checksum_filename_diagnostic,
-    relative_to_root,
+    relative_to_root, run_in_compute_pool,
 };
 use crate::parser::ast;
 use crate::parser::loc_parser;
@@ -1413,5 +1413,172 @@ impl ValidationCtx {
             initial_scope,
             false,
         );
+    }
+}
+
+/// Open-document / closed-batch validation coordinators (compute-pool dispatch,
+/// panic isolation, diagnostics publication).
+impl Backend {
+    /// Validate a batch of CLOSED files from their on-disk contents and publish
+    /// the results — the incremental half of the workspace scan. A branch
+    /// checkout creates or rewrites files while no tab points at them, and
+    /// `validate_document` serves open documents only, so without this a new
+    /// file's problems stay invisible until the user opens it, and an external
+    /// fix leaves the old Problems-panel entry stale until the next full scan.
+    ///
+    /// Mirrors `validate_workspace`: one Rayon pass on the compute pool (never
+    /// the event loop), then a paced publish phase that skips any URI that was
+    /// OPENED while the batch was computing (its buffer is the truth) and keeps
+    /// the `workspace_problem_uris` bookkeeping in sync so the next full scan
+    /// still owns the eventual clear.
+    pub(crate) async fn validate_and_publish_closed(&self, batch: Vec<(Uri, String)>) {
+        if batch.is_empty() {
+            return;
+        }
+        use rayon::prelude::*;
+        let ctx = ValidationCtx::from_backend(self);
+        let results: Vec<(Uri, Vec<Diagnostic>)> =
+            match run_in_compute_pool(&self.compute_pool, move || {
+                batch
+                    .into_par_iter()
+                    .map(|(uri, content)| {
+                        let diags = ctx.validate_content(&uri, &content, false);
+                        (uri, diags)
+                    })
+                    .collect()
+            })
+            .await
+            {
+                Ok(results) => results,
+                Err(error) => {
+                    self.client
+                        .log_message(
+                            MessageType::ERROR,
+                            format!("Watcher re-validation failed: {error}"),
+                        )
+                        .await;
+                    return;
+                }
+            };
+
+        for (i, (uri, diagnostics)) in results.into_iter().enumerate() {
+            if !self
+                .diagnostics
+                .publish_workspace_result(uri, diagnostics, &self.documents)
+                .await
+            {
+                continue;
+            }
+            // Same throttle as the scan: let VS Code drain its socket.
+            if i > 0 && i % 100 == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }
+    }
+
+    pub(crate) async fn validate_document(&self, uri: Uri) {
+        let content = match self.documents.get(uri.as_str()) {
+            Some(c) => c.value().clone(),
+            _ => {
+                return;
+            }
+        };
+
+        // CPU-bound validation runs on the bounded compute pool, not the
+        // tokio event loop: a 10 MB large-file validate takes seconds, and
+        // blocking the loop here would hang every LSP message (hover,
+        // completion, did_change for other files). Clone the validation
+        // context (cheap Arc clones) so the closure is `'static`.
+        let ctx = ValidationCtx::from_backend(self);
+        let uri_for_validation = uri.clone();
+        let content_for_validation = content.clone();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.compute_pool.spawn(move || {
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                ctx.validate_content(&uri_for_validation, &content_for_validation, false)
+            }));
+            let diagnostics = match res {
+                Ok(d) => d,
+                Err(panic) => {
+                    let msg = if let Some(s) = panic.downcast_ref::<&str>() {
+                        (*s).to_string()
+                    } else if let Some(s) = panic.downcast_ref::<String>() {
+                        s.clone()
+                    } else {
+                        "unknown panic".to_string()
+                    };
+                    eprintln!(
+                        "[hoi4] validate_content PANICKED for {:?}: {}",
+                        uri_for_validation, msg
+                    );
+                    Vec::new()
+                }
+            };
+            let _ = tx.send(diagnostics);
+        });
+        let start = std::time::Instant::now();
+        // Timeout as defense-in-depth: a stuck validation must never pin the
+        // did_open/did_change handler forever. 120s is far beyond any real
+        // validation (worst known: ~5s for a 10 MB file).
+        let diagnostics = match tokio::time::timeout(std::time::Duration::from_secs(120), rx).await
+        {
+            Ok(Ok(d)) => d,
+            Ok(Err(_)) | Err(_) => {
+                eprintln!(
+                    "[hoi4] validate_document: oneshot for {} lost or timed out",
+                    uri.as_str()
+                );
+                Vec::new()
+            }
+        };
+        let elapsed = start.elapsed();
+
+        // Log slow validations (>500ms) at DEBUG level so users can
+        // diagnose which files are slow without cluttering default INFO.
+        if elapsed > std::time::Duration::from_millis(500) {
+            let path = uri
+                .to_file_path()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let diag_types: std::collections::HashSet<&str> = diagnostics
+                .iter()
+                .filter_map(|d| {
+                    d.code
+                        .as_ref()
+                        .and_then(|c| match c {
+                            tower_lsp_server::ls_types::NumberOrString::String(s) => {
+                                Some(s.as_str())
+                            }
+                            _ => None,
+                        })
+                        .or_else(|| {
+                            if d.message.contains("styling")
+                                || d.message.contains("trailing")
+                                || d.message.contains("indent")
+                                || d.message.contains("brace")
+                            {
+                                Some("styling")
+                            } else {
+                                None
+                            }
+                        })
+                })
+                .collect();
+            self.log_msg(
+                crate::log_level::LogLevel::Debug,
+                format!(
+                    "Validated {} in {:.1?} — {} diags ({:?})",
+                    path,
+                    elapsed,
+                    diagnostics.len(),
+                    diag_types,
+                ),
+            )
+            .await;
+        }
+
+        self.diagnostics
+            .publish_open_document(uri, diagnostics)
+            .await;
     }
 }

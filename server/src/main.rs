@@ -23,6 +23,7 @@ mod log_level;
 mod rules;
 mod semantic_context;
 mod validation_engine;
+mod workspace_index;
 
 pub(crate) use crate::backend::Backend;
 
