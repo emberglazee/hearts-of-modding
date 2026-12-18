@@ -49,7 +49,7 @@ impl GfxTextureRule {
                                     range: ctx.range(&ass.value.range),
                                     severity: Some(DiagnosticSeverity::INFORMATION),
                                     code: Some(tower_lsp_server::ls_types::NumberOrString::String(
-                                        "styling_path_separator".to_string(),
+                                        crate::diagnostic_codes::styling::PATH_SEPARATOR.to_string(),
                                     )),
                                     message: format!(
                                         "Use single forward slashes in texture paths. Suggestion: '{}'.",
@@ -386,7 +386,7 @@ mod tests {
         // Should have a styling diagnostic (backslash fix suggestion) AND
         // no "not found" diagnostic — backslashes are normalized before lookup
         let styling_diags: Vec<_> = diags.iter().filter(|d| {
-            matches!(&d.code, Some(tower_lsp_server::ls_types::NumberOrString::String(s)) if s == "styling_path_separator")
+            matches!(&d.code, Some(tower_lsp_server::ls_types::NumberOrString::String(s)) if s == crate::diagnostic_codes::styling::PATH_SEPARATOR)
         }).collect();
         let not_found_diags: Vec<_> = diags
             .iter()

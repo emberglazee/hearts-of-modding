@@ -18,6 +18,7 @@ mod validation;
 mod backend;
 mod cli_analyze;
 mod config;
+mod diagnostic_codes;
 mod document;
 mod log_level;
 mod rules;

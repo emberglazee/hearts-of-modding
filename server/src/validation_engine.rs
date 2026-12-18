@@ -1166,7 +1166,7 @@ impl ValidationCtx {
                             severity: Some(DiagnosticSeverity::WARNING),
                             message: format!("Duplicate localization key found: '{}'. The game will only use one of them unless one is in a 'replace' folder.", entry.key),
                             source: Some("Hearts of Modding".to_string()),
-                            code: Some(NumberOrString::String("duplicate_loc_key".to_string())),
+                            code: Some(NumberOrString::String(crate::diagnostic_codes::DUPLICATE_LOC_KEY.to_string())),
                             ..Default::default()
                         });
                     }
@@ -1211,7 +1211,9 @@ impl ValidationCtx {
                     },
                 },
                 severity: Some(DiagnosticSeverity::INFORMATION),
-                code: Some(NumberOrString::String("styling_eof_newline".to_string())),
+                code: Some(NumberOrString::String(
+                    crate::diagnostic_codes::styling::EOF_NEWLINE.to_string(),
+                )),
                 message: "File should end with an empty newline.".to_string(),
                 source: Some("Hearts of Modding".to_string()),
                 ..Default::default()
@@ -1257,7 +1259,9 @@ impl ValidationCtx {
                         },
                     },
                     severity: Some(DiagnosticSeverity::INFORMATION),
-                    code: Some(NumberOrString::String("styling_trailing".to_string())),
+                    code: Some(NumberOrString::String(
+                        crate::diagnostic_codes::styling::TRAILING.to_string(),
+                    )),
                     message: "Trailing whitespace detected.".to_string(),
                     source: Some("Hearts of Modding".to_string()),
                     ..Default::default()
@@ -1300,7 +1304,9 @@ impl ValidationCtx {
                             },
                         },
                         severity: Some(DiagnosticSeverity::INFORMATION),
-                        code: Some(NumberOrString::String("styling_indent".to_string())),
+                        code: Some(NumberOrString::String(
+                            crate::diagnostic_codes::styling::INDENT.to_string(),
+                        )),
                         message: "Localization entries must start with at least one tab."
                             .to_string(),
                         source: Some("Hearts of Modding".to_string()),
@@ -1331,7 +1337,9 @@ impl ValidationCtx {
                                 },
                             },
                             severity: Some(DiagnosticSeverity::INFORMATION),
-                            code: Some(NumberOrString::String("styling_indent".to_string())),
+                            code: Some(NumberOrString::String(
+                                crate::diagnostic_codes::styling::INDENT.to_string(),
+                            )),
                             message: format!(
                                 "Inconsistent indentation. Expected {} tab(s).",
                                 expected_tabs
@@ -1355,7 +1363,9 @@ impl ValidationCtx {
                             },
                         },
                         severity: Some(DiagnosticSeverity::INFORMATION),
-                        code: Some(NumberOrString::String("styling_indent".to_string())),
+                        code: Some(NumberOrString::String(
+                            crate::diagnostic_codes::styling::INDENT.to_string(),
+                        )),
                         message: "Spaces used in indentation. Please use tabs.".to_string(),
                         source: Some("Hearts of Modding".to_string()),
                         ..Default::default()

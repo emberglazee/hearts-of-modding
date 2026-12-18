@@ -504,7 +504,7 @@ impl Backend {
                                     range: mapper.range(&op_range),
                                     severity: Some(DiagnosticSeverity::INFORMATION),
                                     code: Some(NumberOrString::String(
-                                        "styling_assignment_space".to_string(),
+                                        crate::diagnostic_codes::styling::ASSIGNMENT_SPACE.to_string(),
                                     )),
                                     message: "Assignment operator should be surrounded by exactly one space on each side (e.g., 'key = value')."
                                         .to_string(),
@@ -664,7 +664,7 @@ impl Backend {
                                     range: mapper.range(range),
                                     severity: Some(DiagnosticSeverity::INFORMATION),
                                     code: Some(NumberOrString::String(
-                                        "styling_brace_space".to_string(),
+                                        crate::diagnostic_codes::styling::BRACE_SPACE.to_string(),
                                     )),
                                     message: message.to_string(),
                                     source: Some("Hearts of Modding".to_string()),

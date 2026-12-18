@@ -58,7 +58,7 @@ impl Backend {
                         ..Default::default()
                     }));
                 } else if let Some(NumberOrString::String(code)) = &diagnostic.code {
-                    if code == "styling_path_separator" {
+                    if code == crate::diagnostic_codes::styling::PATH_SEPARATOR {
                         has_path_separator_diagnostic = true;
                         let mut changes = HashMap::new();
                         changes.insert(
@@ -181,7 +181,7 @@ impl Backend {
             } else {
                 // Check other styling codes
                 if let Some(NumberOrString::String(code)) = &diagnostic.code {
-                    if code == "styling_trailing" {
+                    if code == crate::diagnostic_codes::styling::TRAILING {
                         has_trailing_whitespace_diagnostic = true;
                         let mut changes = HashMap::new();
                         changes.insert(
@@ -203,7 +203,7 @@ impl Backend {
                             is_preferred: Some(true),
                             ..Default::default()
                         }));
-                    } else if code == "styling_eof_newline" {
+                    } else if code == crate::diagnostic_codes::styling::EOF_NEWLINE {
                         has_eof_newline_diagnostic = true;
                         let mut changes = HashMap::new();
                         changes.insert(
@@ -225,7 +225,7 @@ impl Backend {
                             is_preferred: Some(true),
                             ..Default::default()
                         }));
-                    } else if code == "styling_assignment_space" {
+                    } else if code == crate::diagnostic_codes::styling::ASSIGNMENT_SPACE {
                         has_assignment_space_diagnostic = true;
                         if let Some(content) =
                             self.documents.get(&params.text_document.uri.to_string())
@@ -270,7 +270,7 @@ impl Backend {
                                 }
                             }
                         }
-                    } else if code == "styling_brace_space" {
+                    } else if code == crate::diagnostic_codes::styling::BRACE_SPACE {
                         has_brace_space_diagnostic = true;
                         if let Some(content) =
                             self.documents.get(&params.text_document.uri.to_string())
@@ -342,7 +342,7 @@ impl Backend {
                                 }
                             }
                         }
-                    } else if code == "styling_brace_newline" {
+                    } else if code == crate::diagnostic_codes::styling::BRACE_NEWLINE {
                         has_brace_space_diagnostic = true;
                         let mut changes = HashMap::new();
                         changes.insert(
@@ -495,7 +495,7 @@ impl Backend {
                                 }
                             }
                         }
-                    } else if code == "styling_indent" {
+                    } else if code == crate::diagnostic_codes::styling::INDENT {
                         has_mixed_indentation_diagnostic = true;
                         if let Some(content) =
                             self.documents.get(&params.text_document.uri.to_string())
