@@ -661,15 +661,11 @@ impl Backend {
                             .map(|p| (pk.to_string(), p))
                         })
                         .or_else(|| {
-                            let name = crate::data::hoi4_data::definition_owner_for_body(
-                                &chain, &cat_names,
-                            )?;
-                            crate::data::hoi4_data::lookup_definition(name)
-                                .and_then(|d| {
-                                    d.parameters.get(&identifier).or_else(|| {
-                                        d.parameters.get(&identifier.to_ascii_lowercase())
-                                    })
-                                })
+                            let query =
+                                crate::data::hoi4_data::BlockSchemaQuery::new(&chain, &cat_names);
+                            let name = query.body_owner()?;
+                            query
+                                .schema_parameter(name, &identifier)
                                 .map(|p| (name.to_string(), p))
                         });
                     if let Some((param_owner, param)) = param_with_owner {

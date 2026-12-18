@@ -742,6 +742,75 @@ pub fn definition_owner_for_body(chain: &[String], file_cats: &[&str]) -> Option
     None
 }
 
+/// ARCH-7 schema query for one enclosing block chain + document file
+/// categories: the single API for "which parameter table applies here and what
+/// does `identifier` mean in it".
+///
+/// Wraps [`resolve_block_parameters`] (chain walk, transparent stop, dual-shape
+/// definitions, instance/trait/equipment special cases) plus the engine's
+/// parameter lookup rules (exact identifier first, ASCII-lowercase fallback)
+/// and schema-owner selection through [`definition_owner_for_body`].
+/// Signature help, completion and hover parameter lookups consume this query
+/// so the surfaces cannot disagree about parameter tables.
+pub(crate) struct BlockSchemaQuery<'a> {
+    chain: &'a [String],
+    file_cats: &'a [&'a str],
+}
+
+impl<'a> BlockSchemaQuery<'a> {
+    pub(crate) fn new(chain: &'a [String], file_cats: &'a [&'a str]) -> Self {
+        Self { chain, file_cats }
+    }
+
+    /// Resolve the parameter table for the enclosing chain.
+    pub(crate) fn resolve(&self) -> Option<BlockParameterResolution<'a>> {
+        resolve_block_parameters(self.chain, self.file_cats)
+    }
+
+    /// Look up `identifier` in the resolved table: exact key first, then its
+    /// ASCII-lowercase form. Returns `(anchor, parameter)`.
+    ///
+    /// Exercised by the unit test today; the surface consumers that want
+    /// chain-resolved single-parameter lookup (vs owner-schema lookup) adopt
+    /// it next.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn resolve_parameter(
+        &self,
+        identifier: &str,
+    ) -> Option<(String, &'static ParameterDef)> {
+        let resolved = self.resolve()?;
+        parameter_in(resolved.parameters, identifier)
+            .map(|parameter| (resolved.anchor.to_string(), parameter))
+    }
+
+    /// Schema owner for the current body (`definition_owner_for_body`).
+    pub(crate) fn body_owner(&self) -> Option<&'static str> {
+        definition_owner_for_body(self.chain, self.file_cats)
+    }
+
+    /// Look up `identifier` in a named definition schema: exact key first,
+    /// then ASCII-lowercase fallback. For definition bodies whose owner comes
+    /// from [`Self::body_owner`].
+    pub(crate) fn schema_parameter(
+        &self,
+        schema: &'static str,
+        identifier: &str,
+    ) -> Option<&'static ParameterDef> {
+        let definition = lookup_definition(schema)?;
+        parameter_in(&definition.parameters, identifier)
+    }
+}
+
+/// Exact-key-then-ASCII-lowercase parameter lookup shared by the query API.
+pub(crate) fn parameter_in(
+    parameters: &'static HashMap<String, ParameterDef>,
+    identifier: &str,
+) -> Option<&'static ParameterDef> {
+    parameters
+        .get(identifier)
+        .or_else(|| parameters.get(&identifier.to_ascii_lowercase()))
+}
+
 pub fn resolve_block_parameters<'a>(
     chain: &'a [String],
     file_cats: &[&str],
@@ -1546,6 +1615,21 @@ mod tests {
         // Single-shape keys are unaffected by file context.
         assert!(lookup_parameter_in_file("add_timed_idea", "days", &events, false).is_some());
         assert!(lookup_parameter_in_file("focus", "available", &["Focuses"], false).is_some());
+    }
+
+    #[test]
+    fn block_schema_query_resolves_parameters_with_case_fallback() {
+        let chain = vec!["country_event".to_string()];
+        let cats: &[&str] = &["Events"];
+        let query = BlockSchemaQuery::new(&chain, cats);
+        let (anchor, exact) = query
+            .resolve_parameter("title")
+            .expect("country_event title resolves");
+        assert_eq!(anchor, "country_event");
+        let (_, upper) = query.resolve_parameter("TITLE").expect("case fallback");
+        assert_eq!(exact.description, upper.description);
+        assert!(query.body_owner().is_none());
+        assert!(BlockSchemaQuery::new(&[], &[]).resolve().is_none());
     }
 
     #[test]

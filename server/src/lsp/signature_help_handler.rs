@@ -46,7 +46,8 @@ pub(crate) fn signature_help(
     if chain.is_empty() {
         return None;
     }
-    let resolved = hoi4_data::resolve_block_parameters(&chain, file_cats)?;
+    let query = hoi4_data::BlockSchemaQuery::new(&chain, file_cats);
+    let resolved = query.resolve()?;
     if resolved.parameters.is_empty() || resolved.parameters.len() > MAX_SIGNATURE_PARAMETERS {
         return None;
     }

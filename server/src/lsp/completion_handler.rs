@@ -671,8 +671,8 @@ impl Backend {
             // dual-shape definition resolution and the instance/trait/
             // equipment special cases live in one place so the two consumers
             // cannot disagree about which block's parameter table applies.
-            let resolved_params =
-                crate::data::hoi4_data::resolve_block_parameters(&chain, &cat_names);
+            let query = crate::data::hoi4_data::BlockSchemaQuery::new(&chain, &cat_names);
+            let resolved_params = query.resolve();
             if resolved_params
                 .as_ref()
                 .is_some_and(|resolved| resolved.closed_namespace)
