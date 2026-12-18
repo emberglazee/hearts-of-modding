@@ -350,9 +350,7 @@ impl Backend {
         uri: &str,
         map_config: &crate::utils::map_config::MapConfig,
     ) -> bool {
-        let norm = uri.replace('\\', "/");
-        (!map_config.adjacencies.is_empty() && norm.ends_with(&map_config.adjacencies))
-            || crate::scanner::incremental_scanner::is_line_data_path(uri, &map_config.definitions)
+        crate::document::is_line_data_uri(uri, map_config)
     }
 
     /// Build the §-symbol → hex-colour map from scanned `interface/*.gfx`
