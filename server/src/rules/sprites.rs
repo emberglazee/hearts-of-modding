@@ -119,12 +119,12 @@ mod tests {
         let ctx = test_ctx.build_context(uri, &script.source, &range_mapper);
 
         let rules: Vec<Box<dyn ValidationRule>> = vec![Box::new(SpriteRule)];
-        let mut visitors: Vec<Box<dyn AstVisitor>> = Vec::new();
+        let visitors: Vec<Box<dyn AstVisitor>> = Vec::new();
         let mut diags = Vec::new();
+        let mut registry = crate::rules::registry::registry_from_parts(rules, visitors);
         walk_script(
             &script.entries,
-            &mut visitors,
-            &rules,
+            &mut registry,
             &ctx,
             &mut diags,
             initial,

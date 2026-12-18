@@ -14,17 +14,17 @@ use tower_lsp_server::ls_types::{Diagnostic, NumberOrString};
 /// Run the ability rule visitor over a script and return all diagnostics.
 fn run_ability_visitor(input: &str, uri: &str) -> Vec<Diagnostic> {
     let ctx_builder = TestCtx::new();
-    let mut visitors: Vec<Box<dyn AstVisitor>> = vec![AbilityRule::visitor()];
+    let visitors: Vec<Box<dyn AstVisitor>> = vec![AbilityRule::visitor()];
     let rules: Vec<Box<dyn ValidationRule>> = vec![Box::new(AbilityRule)];
     let mut diags = Vec::new();
+    let mut registry = crate::rules::registry::registry_from_parts(rules, visitors);
 
     let (script, _) = parser::parse_script(input);
     let range_mapper = RangeMapper::new(&script.source);
     let ctx = ctx_builder.build_context(uri, &script.source, &range_mapper);
     walk_script(
         &script.entries,
-        &mut visitors,
-        &rules,
+        &mut registry,
         &ctx,
         &mut diags,
         Scope::Character,
@@ -418,20 +418,20 @@ mod tests {
     /// input and return only HOM004 diagnostics.
     fn run_v2scope_test(input: &str, uri: &str) -> Vec<Diagnostic> {
         let ctx_builder = TestCtx::new();
-        let mut visitors: Vec<Box<dyn AstVisitor>> = vec![AbilityRule::visitor()];
+        let visitors: Vec<Box<dyn AstVisitor>> = vec![AbilityRule::visitor()];
         let rules: Vec<Box<dyn ValidationRule>> = vec![
             Box::new(AbilityRule),
             Box::new(crate::rules::v2_scope::V2ScopeRule),
         ];
         let mut diags = Vec::new();
+        let mut registry = crate::rules::registry::registry_from_parts(rules, visitors);
 
         let (script, _) = parser::parse_script(input);
         let range_mapper = RangeMapper::new(&script.source);
         let ctx = ctx_builder.build_context(uri, &script.source, &range_mapper);
         walk_script(
             &script.entries,
-            &mut visitors,
-            &rules,
+            &mut registry,
             &ctx,
             &mut diags,
             Scope::Character,

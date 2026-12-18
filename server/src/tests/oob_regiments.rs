@@ -23,14 +23,14 @@ fn run_oob_visitor(input: &str, unit_types: &[&str]) -> Vec<Diagnostic> {
         &range_mapper,
     );
 
-    let mut visitors: Vec<Box<dyn AstVisitor>> = vec![OobRegimentVisitor::visitor()];
+    let visitors: Vec<Box<dyn AstVisitor>> = vec![OobRegimentVisitor::visitor()];
     let rules: Vec<Box<dyn ValidationRule>> = Vec::new();
     let mut diags = Vec::new();
+    let mut registry = crate::rules::registry::registry_from_parts(rules, visitors);
 
     walk_script(
         &script.entries,
-        &mut visitors,
-        &rules,
+        &mut registry,
         &ctx,
         &mut diags,
         Scope::Global,

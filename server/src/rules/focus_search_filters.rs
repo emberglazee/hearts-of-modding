@@ -104,12 +104,12 @@ mod tests {
         );
 
         let rules: Vec<Box<dyn ValidationRule>> = vec![Box::new(FocusSearchFilterRule)];
-        let mut visitors: Vec<Box<dyn AstVisitor>> = Vec::new();
+        let visitors: Vec<Box<dyn AstVisitor>> = Vec::new();
         let mut diags = Vec::new();
+        let mut registry = crate::rules::registry::registry_from_parts(rules, visitors);
         walk_script(
             &script.entries,
-            &mut visitors,
-            &rules,
+            &mut registry,
             &ctx,
             &mut diags,
             crate::scope::scope::Scope::Global,

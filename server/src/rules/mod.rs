@@ -32,6 +32,7 @@ pub(crate) mod oob_regiments;
 pub(crate) mod operations;
 pub(crate) mod portraits;
 pub(crate) mod provinces;
+pub(crate) mod registry;
 pub(crate) mod sounds;
 pub(crate) mod sprites;
 pub(crate) mod state_definitions;
@@ -138,6 +139,72 @@ impl<'a> ValidationContext<'a> {
     /// Convert an AST byte range to an LSP UTF-16 range for this document.
     pub(crate) fn range(&self, r: &ast::Range) -> tower_lsp_server::ls_types::Range {
         self.range_mapper.range(r)
+    }
+
+    /// Assemble a validation context from the shared scanner data plus the
+    /// per-document parts.
+    ///
+    /// The field mapping lives once here instead of in a hand-wired 42-field
+    /// literal at every call site (`Backend::check_semantic`, the test
+    /// builders): adding a context field is a one-place change.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_parts(
+        scanner_data: &'a crate::data::scanner_data::ScannerData,
+        uri: &'a str,
+        source: &'a str,
+        range_mapper: &'a RangeMapper,
+        comments: &'a [(ast::ByteSpan, ast::Range)],
+        ignored_loc_regex: &'a [Regex],
+        game_path: Option<String>,
+        styling_enabled: bool,
+        scope_validation_enabled: bool,
+        workspace_roots: &'a [std::path::PathBuf],
+    ) -> Self {
+        let d = scanner_data;
+        Self {
+            uri,
+            source,
+            range_mapper,
+            loc: &d.localization,
+            scripted_triggers: &d.scripted_triggers,
+            scripted_effects: &d.scripted_effects,
+            ideologies: &d.ideologies,
+            sub_ideologies: &d.sub_ideologies,
+            traits: &d.traits,
+            sprites: &d.sprites,
+            ideas: &d.ideas,
+            characters: &d.characters,
+            provinces: &d.provinces,
+            modifier_mappings: &d.modifier_mappings,
+            ignored_loc_regex,
+            comments,
+            sound_effects: &d.sound_effects,
+            country_tags: &d.country_tags,
+            tag_aliases: &d.tag_aliases,
+            buildings: &d.buildings,
+            resources: &d.resources,
+            state_categories: &d.state_categories,
+            continents: &d.continents,
+            strategic_regions: &d.strategic_regions,
+            states: &d.states,
+            terrain_categories: &d.terrain_categories,
+            abilities: &d.abilities,
+            ace_modifiers: &d.ace_modifiers,
+            game_path,
+            styling_enabled,
+            scope_validation_enabled,
+            workspace_roots,
+            unit_types: &d.unit_types,
+            event_targets: &d.event_targets,
+            variables: &d.variables,
+            arrays: &d.arrays,
+            event_namespaces: &d.event_namespaces,
+            events: &d.events,
+            decisions: &d.decisions,
+            decision_categories: &d.decision_categories,
+            operation_phases: &d.operation_phases,
+            operation_tokens: &d.operation_tokens,
+        }
     }
 }
 

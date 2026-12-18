@@ -9,9 +9,8 @@
 //!   `update_from_ast` coverage.
 //! - `standard_scanner_classification_snapshot`: each `for_each_standard_scanner!`
 //!   entry's directory still classifies to the same categories.
-//! - `rule_registry_snapshot`: the two registration lists in
-//!   `check_semantic` (transitional source snapshot; delete it when the rule
-//!   registry lands in Phase 1 and exposes real introspection).
+//! - `rule_registry_snapshot`: the `RuleSpec` registry rows (id + which hooks
+//!   each family carries), built through the real `semantic_registry`.
 
 use crate::scanner::incremental_scanner::{FileCategory, classify_file};
 
@@ -347,84 +346,70 @@ fn every_file_category_reaches_the_intended_update_dispatcher() {
     }
 }
 
-fn registry_names(source: &str, anchor: &str) -> Vec<String> {
-    let start = source
-        .find(anchor)
-        .unwrap_or_else(|| panic!("registry anchor missing: {anchor}"))
-        + anchor.len();
-    let end = source[start..]
-        .find("\n        ];")
-        .unwrap_or_else(|| panic!("registry terminator missing after: {anchor}"))
-        + start;
-    let regex = regex::Regex::new(r"rules::([a-z0-9_]+::[A-Za-z_0-9]+)").unwrap();
-    let mut names: Vec<String> = regex
-        .captures_iter(&source[start..end])
-        .map(|captures| captures[1].to_string())
-        .collect();
-    names.sort();
-    names
+fn registry_rows(uri: &str) -> Vec<(&'static str, bool, bool)> {
+    use crate::data::scanner_data::ScannerData;
+    use crate::rules::registry::semantic_registry;
+
+    let data = ScannerData::new();
+    semantic_registry(uri, &data)
+        .iter()
+        .map(|spec| (spec.id, spec.rule.is_some(), spec.visitor.is_some()))
+        .collect()
 }
 
-/// Snapshot of the two registration lists `check_semantic` still hand-builds
-/// (`backend.rs`). Transitional: when the `RuleSpec` registry replaces these
-/// lists in Phase 1, this test is deleted with the source snapshot and
-/// replaced by real introspection. Until then it makes any accidental drop or
-/// addition visible in the diff.
+/// Snapshot of `rules::registry::semantic_registry`: one row per rule family
+/// with which hooks it carries (`rule` = `ValidationRule`, `visitor` =
+/// `AstVisitor`). A family that owns both hooks is one row (abilities,
+/// decisions, events, ideologies, provinces, state_definitions) — the two
+/// hand-built registration lists are gone.
 #[test]
 fn rule_registry_snapshot() {
-    let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/backend.rs"));
-
-    let visitors = registry_names(
-        source,
-        "let mut visitors: Vec<Box<dyn rules::visitor::AstVisitor>> = vec![",
-    );
+    let ordinary = registry_rows("file:///mod/common/ideas/00_test.txt");
     assert_eq!(
-        visitors,
+        ordinary,
         vec![
-            "abilities::AbilityRule",
-            "aces::AceVisitor",
-            "ai_areas::AiAreaRule",
-            "buildings::BuildingRule",
-            "characters::CharacterRule",
-            "decisions::DecisionsRule",
-            "events::EventValidationRule",
-            "ideologies::IdeologyDefinitionVisitor",
-            "ideologies::IdeologyVisitor",
-            "modifier_usage::ModifierUsageVisitor",
-            "oob_regiments::OobRegimentVisitor",
-            "portraits::PortraitRule",
-            "provinces::ProvinceRule",
-            "state_definitions::StateDefinitionRule",
-            "strategic_regions::StrategicRegionRule",
+            ("achievements", true, false),
+            ("abilities", true, true),
+            ("aces", false, true),
+            ("ai_areas", false, true),
+            ("buildings", false, true),
+            ("characters", false, true),
+            ("country_metadata", true, false),
+            ("country_tags", true, false),
+            ("decisions", true, true),
+            ("events", true, true),
+            ("focus_cost", true, false),
+            ("focus_search_filters", true, false),
+            ("ideas", true, false),
+            ("ideologies", true, true),
+            ("ideology_definitions", false, true),
+            ("leader_role_skills", true, false),
+            ("localization", true, false),
+            ("modifier_usage", false, true),
+            ("oob_regiments", false, true),
+            ("on_actions", true, false),
+            ("operations", true, false),
+            ("portraits", false, true),
+            ("provinces", true, true),
+            ("sounds", true, false),
+            ("sprites", true, false),
+            ("state_definitions", true, true),
+            ("strategic_regions", false, true),
+            ("terrains", true, false),
+            ("traits", true, false),
+            ("v2_scope", true, false),
+            ("variables", true, false),
         ]
     );
 
-    let rules = registry_names(source, "let rules: Vec<Box<dyn ValidationRule>> = vec![");
+    // GfxTextureRule is URI-scoped: only `.gfx` / `.gui` documents get it.
+    let gfx = registry_rows("file:///mod/interface/00_sprites.gfx");
+    assert_eq!(gfx.len(), ordinary.len() + 1);
     assert_eq!(
-        rules,
-        vec![
-            "abilities::AbilityRule",
-            "achievements::AchievementRule",
-            "country_metadata::CountryMetadataRule",
-            "country_tags::CountryTagRule",
-            "decisions::DecisionsRule",
-            "events::EventValidationRule",
-            "focus_cost::FocusCostRule",
-            "focus_search_filters::FocusSearchFilterRule",
-            "ideas::IdeaRule",
-            "ideologies::IdeologyRule",
-            "leader_role_skills::LeaderRoleSkillRule",
-            "localization::LocalizationRule",
-            "on_actions::OnActionsRule",
-            "operations::OperationDefinitionRule",
-            "provinces::ProvinceRule",
-            "sounds::SoundRule",
-            "sprites::SpriteRule",
-            "state_definitions::StateDefinitionRule",
-            "terrains::TerrainRule",
-            "traits::TraitRule",
-            "v2_scope::V2ScopeRule",
-            "variables::VariableRuleState",
-        ]
+        gfx.last().copied(),
+        Some(("gfx_textures", true, false)),
+        "the .gfx registry appends the texture rule last"
     );
+    let gui = registry_rows("file:///mod/interface/00_window.gui");
+    assert_eq!(gui.last().copied(), Some(("gfx_textures", true, false)));
 }

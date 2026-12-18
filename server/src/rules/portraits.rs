@@ -1,6 +1,6 @@
 use crate::parser::ast;
+use crate::rules::ValidationContext;
 use crate::rules::visitor::AstVisitor;
-use crate::rules::{ValidationContext, ValidationRule};
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, NumberOrString};
 
 /// Validates portrait GFX references inside `portraits = { ... }` blocks.
@@ -8,16 +8,6 @@ use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, NumberOrString}
 /// Uses the centralized AST visitor to check that all string values
 /// starting with `GFX_` in portrait blocks reference known sprites.
 pub(crate) struct PortraitRule;
-
-impl ValidationRule for PortraitRule {
-    fn check_block(
-        &self,
-        _entries: &[ast::Entry],
-        _ctx: &ValidationContext,
-        _diags: &mut Vec<Diagnostic>,
-    ) {
-    }
-}
 
 /// Visitor state: tracks depth inside `portraits = { ... }` blocks.
 ///

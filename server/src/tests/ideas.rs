@@ -23,15 +23,14 @@ mod tests {
         let range_mapper = Box::leak(Box::new(RangeMapper::new(&script.source)));
         let ctx = ctx_builder.build_context("test://ideas.txt", &script.source, range_mapper);
 
-        let rule: Box<dyn ValidationRule> = Box::new(IdeaRule);
-        let rules: [Box<dyn ValidationRule>; 1] = [rule];
-        let mut visitors: Vec<Box<dyn crate::rules::visitor::AstVisitor>> = vec![];
+        let rules: Vec<Box<dyn ValidationRule>> = vec![Box::new(IdeaRule)];
+        let visitors: Vec<Box<dyn crate::rules::visitor::AstVisitor>> = vec![];
         let mut diags = vec![];
+        let mut registry = crate::rules::registry::registry_from_parts(rules, visitors);
 
         walk_script(
             &script.entries,
-            &mut visitors,
-            &rules,
+            &mut registry,
             &ctx,
             &mut diags,
             Scope::Global,

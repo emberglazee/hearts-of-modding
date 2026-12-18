@@ -472,12 +472,12 @@ mod tests {
         let range_mapper = RangeMapper::new(&script.source);
         let ctx = test_ctx.build_context(uri, &script.source, &range_mapper);
         let mut diags = Vec::new();
-        let mut visitors: Vec<Box<dyn AstVisitor>> = vec![DecisionsRule::visitor()];
+        let visitors: Vec<Box<dyn AstVisitor>> = vec![DecisionsRule::visitor()];
         let rules: Vec<Box<dyn ValidationRule>> = vec![];
+        let mut registry = crate::rules::registry::registry_from_parts(rules, visitors);
         walk_script(
             &script.entries,
-            &mut visitors,
-            &rules,
+            &mut registry,
             &ctx,
             &mut diags,
             Scope::Global,

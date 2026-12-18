@@ -1,5 +1,6 @@
 use crate::parser::ast;
-use crate::rules::{ParentContext, ValidationContext, ValidationRule};
+use crate::rules::registry::RuleSpec;
+use crate::rules::{ParentContext, ValidationContext};
 use crate::scope::scope::{Scope, ScopeCtx, ScopeStack};
 use tower_lsp_server::ls_types::Diagnostic;
 
@@ -95,32 +96,32 @@ pub trait AstVisitor {
     fn after_walk(&mut self, _ctx: &ValidationContext, _diags: &mut Vec<Diagnostic>) {}
 }
 
-/// Walk the AST exactly once, calling visitor hooks and rule callbacks.
+/// Walk the AST exactly once, calling the hooks of every [`RuleSpec`] in the
+/// registry.
 ///
 /// This replaces the per-rule recursive AST traversal pattern. The walk:
 ///
 /// 1. Maintains a `ScopeStack` updated as it enters/exits structural blocks
-/// 2. Calls `visitor.enter_assignment` for each visitor
-/// 3. Calls `rule.check_assignment` for each ValidationRule
+/// 2. Calls each entry's visitor `enter_assignment` hook (visitors first)
+/// 3. Calls each entry's rule `check_assignment` hook
 /// 4. Recurses into child blocks
-/// 5. Calls `visitor.exit_assignment` for each visitor
-/// 6. Calls `visitor.after_walk` for each visitor (post-traversal)
+/// 5. Calls each entry's visitor `exit_assignment` hook
+/// 6. Calls each entry's visitor `after_walk` hook (post-traversal)
 ///
 /// # Performance
 ///
-/// All visitors AND rules share one traversal. The old pattern had rules
-/// doing their own independent `check_block` recursion — with 20 rules
-/// that meant 20 AST walks. Now it's exactly 1.
+/// Every registered family shares one traversal. The old pattern had rules
+/// doing their own independent `check_block` recursion — with 20 rules that
+/// meant 20 AST walks. Now it's exactly 1.
 ///
 /// # For rules that still need `check_block`
 ///
-/// `check_block` is NOT called here. The backend calls it separately on
-/// the top-level entries (no recursion) for cross-entry analysis like
-/// country tag ratio checks.
+/// `check_block` is NOT called here. The backend calls it separately on the
+/// top-level entries (no recursion) for cross-entry analysis like country tag
+/// ratio checks.
 pub fn walk_script(
     entries: &[ast::Entry],
-    visitors: &mut [Box<dyn AstVisitor>],
-    rules: &[Box<dyn ValidationRule>],
+    registry: &mut [RuleSpec],
     ctx: &ValidationContext,
     diags: &mut Vec<Diagnostic>,
     initial_scope: Scope,
@@ -129,8 +130,7 @@ pub fn walk_script(
     let mut scope_stack = ScopeStack::new(initial_scope);
     walk_entries(
         entries,
-        visitors,
-        rules,
+        registry,
         ctx,
         diags,
         &mut scope_stack,
@@ -141,15 +141,16 @@ pub fn walk_script(
     );
 
     // Post-walk hook for cross-reference checks
-    for visitor in visitors.iter_mut() {
-        visitor.after_walk(ctx, diags);
+    for spec in registry.iter_mut() {
+        if let Some(visitor) = spec.visitor.as_deref_mut() {
+            visitor.after_walk(ctx, diags);
+        }
     }
 }
 
 fn walk_entries(
     entries: &[ast::Entry],
-    visitors: &mut [Box<dyn AstVisitor>],
-    rules: &[Box<dyn ValidationRule>],
+    registry: &mut [RuleSpec],
     ctx: &ValidationContext,
     diags: &mut Vec<Diagnostic>,
     scope_stack: &mut ScopeStack,
@@ -226,14 +227,18 @@ fn walk_entries(
                     }
                 }
 
-                // 1) Visitor hooks (for rules that migrated to AstVisitor)
-                for visitor in visitors.iter_mut() {
-                    visitor.enter_assignment(ass, ctx, scope_stack, diags);
+                // 1) Visitor hooks
+                for spec in registry.iter_mut() {
+                    if let Some(visitor) = spec.visitor.as_deref_mut() {
+                        visitor.enter_assignment(ass, ctx, scope_stack, diags);
+                    }
                 }
 
-                // 2) check_assignment for rules that use the traditional pattern
-                for rule in rules {
-                    rule.check_assignment(ass, ctx, scope_stack, pushed_scope, parent, diags);
+                // 2) check_assignment for rules
+                for spec in registry.iter() {
+                    if let Some(rule) = spec.rule.as_deref() {
+                        rule.check_assignment(ass, ctx, scope_stack, pushed_scope, parent, diags);
+                    }
                 }
 
                 // 3) Check for duplicate keys, then recurse into children
@@ -277,8 +282,7 @@ fn walk_entries(
                         };
                         walk_entries(
                             inner,
-                            visitors,
-                            rules,
+                            registry,
                             ctx,
                             diags,
                             scope_stack,
@@ -292,8 +296,10 @@ fn walk_entries(
                 }
 
                 // 4) Visitor exit hooks
-                for visitor in visitors.iter_mut() {
-                    visitor.exit_assignment(ass, ctx, scope_stack, diags);
+                for spec in registry.iter_mut() {
+                    if let Some(visitor) = spec.visitor.as_deref_mut() {
+                        visitor.exit_assignment(ass, ctx, scope_stack, diags);
+                    }
                 }
 
                 if pushed_scope {
@@ -313,8 +319,7 @@ fn walk_entries(
                     );
                     walk_entries(
                         inner,
-                        visitors,
-                        rules,
+                        registry,
                         ctx,
                         diags,
                         scope_stack,

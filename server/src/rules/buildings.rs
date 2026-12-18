@@ -1,6 +1,6 @@
 use crate::parser::ast;
+use crate::rules::ValidationContext;
 use crate::rules::visitor::AstVisitor;
-use crate::rules::{ValidationContext, ValidationRule};
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, NumberOrString};
 
 /// Validates building level values against their maximum allowed levels.
@@ -9,16 +9,6 @@ use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, NumberOrString}
 /// blocks and check each building's level against the scanner's max_level
 /// data — no more recursive traversal.
 pub(crate) struct BuildingRule;
-
-impl ValidationRule for BuildingRule {
-    fn check_block(
-        &self,
-        _entries: &[ast::Entry],
-        _ctx: &ValidationContext,
-        _diags: &mut Vec<Diagnostic>,
-    ) {
-    }
-}
 
 /// Visitor state: tracks depth inside `buildings = { ... }` blocks.
 ///

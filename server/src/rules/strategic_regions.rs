@@ -1,6 +1,6 @@
 use crate::parser::ast;
+use crate::rules::ValidationContext;
 use crate::rules::visitor::AstVisitor;
-use crate::rules::{ValidationContext, ValidationRule};
 use crate::scope::scope::ScopeStack;
 use std::collections::HashSet;
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, NumberOrString};
@@ -16,16 +16,6 @@ use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, NumberOrString}
 /// URI-gated like `AiAreaRule`: outside `map/strategicregions/` the visitor
 /// is inert.
 pub(crate) struct StrategicRegionRule;
-
-impl ValidationRule for StrategicRegionRule {
-    fn check_block(
-        &self,
-        _entries: &[ast::Entry],
-        _ctx: &ValidationContext,
-        _diags: &mut Vec<Diagnostic>,
-    ) {
-    }
-}
 
 /// Collects the current file's region id + member provinces during the walk;
 /// `after_walk` reports members that sibling region files also claim.

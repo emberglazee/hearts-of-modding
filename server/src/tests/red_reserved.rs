@@ -108,25 +108,27 @@ mod red_tests {
         use crate::scope::scope::Scope;
         use crate::test_support::TestCtx;
         use crate::utils::lsp_convert::RangeMapper;
-        let mut visitors: Vec<Box<dyn AstVisitor>> = vec![];
+        let visitors: Vec<Box<dyn AstVisitor>> = vec![];
         let rules: Vec<Box<dyn ValidationRule>> = vec![Box::new(CountryTagRule)];
         let mut diags = Vec::new();
         let (script, _) = parser::parse_script(input);
         let mapper = RangeMapper::new(&script.source);
         let binding = TestCtx::new();
         let ctx = binding.build_context(uri, &script.source, &mapper);
+        let mut registry = crate::rules::registry::registry_from_parts(rules, visitors);
         walk_script(
             &script.entries,
-            &mut visitors,
-            &rules,
+            &mut registry,
             &ctx,
             &mut diags,
             Scope::Global,
             false,
         );
         // Also run check_block (handles history filename case)
-        for r in &rules {
-            r.check_block(&script.entries, &ctx, &mut diags);
+        for spec in &registry {
+            if let Some(rule) = &spec.rule {
+                rule.check_block(&script.entries, &ctx, &mut diags);
+            }
         }
         diags
     }

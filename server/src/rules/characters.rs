@@ -1,6 +1,6 @@
 use crate::parser::ast;
+use crate::rules::ValidationContext;
 use crate::rules::visitor::AstVisitor;
-use crate::rules::{ValidationContext, ValidationRule};
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, NumberOrString};
 
 /// Sub-skill keys whose gameplay bonus is capped at level 10.
@@ -34,16 +34,6 @@ fn parse_i32_value(ass: &ast::Assignment, source: &str) -> Option<i32> {
 /// Uses the centralized AST visitor to check `skill` values inside
 /// character definition blocks (create_field_marshal, etc.).
 pub(crate) struct CharacterRule;
-
-impl ValidationRule for CharacterRule {
-    fn check_block(
-        &self,
-        _entries: &[ast::Entry],
-        _ctx: &ValidationContext,
-        _diags: &mut Vec<Diagnostic>,
-    ) {
-    }
-}
 
 /// Visitor state: a stack of character types for nested definition blocks.
 ///

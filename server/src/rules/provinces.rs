@@ -45,14 +45,6 @@ impl ValidationRule for ProvinceRule {
             }
         }
     }
-
-    fn check_block(
-        &self,
-        _entries: &[ast::Entry],
-        _ctx: &ValidationContext,
-        _diags: &mut Vec<Diagnostic>,
-    ) {
-    }
 }
 
 /// Simple province ID existence check.

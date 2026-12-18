@@ -320,51 +320,18 @@ impl TestCtx {
         source: &'a str,
         range_mapper: &'a RangeMapper,
     ) -> ValidationContext<'a> {
-        let d = &self.data;
-        ValidationContext {
+        ValidationContext::from_parts(
+            &self.data,
             uri,
             source,
             range_mapper,
-            loc: &d.localization,
-            scripted_triggers: &d.scripted_triggers,
-            scripted_effects: &d.scripted_effects,
-            ideologies: &d.ideologies,
-            sub_ideologies: &d.sub_ideologies,
-            traits: &d.traits,
-            sprites: &d.sprites,
-            ideas: &d.ideas,
-            characters: &d.characters,
-            provinces: &d.provinces,
-            modifier_mappings: &d.modifier_mappings,
-            ignored_loc_regex: &[],
-            comments: &[],
-            sound_effects: &d.sound_effects,
-            country_tags: &d.country_tags,
-            tag_aliases: &d.tag_aliases,
-            buildings: &d.buildings,
-            resources: &d.resources,
-            state_categories: &d.state_categories,
-            continents: &d.continents,
-            strategic_regions: &d.strategic_regions,
-            states: &d.states,
-            terrain_categories: &d.terrain_categories,
-            abilities: &d.abilities,
-            ace_modifiers: &d.ace_modifiers,
-            game_path: self.game_path.clone(),
-            styling_enabled: self.styling_enabled,
-            scope_validation_enabled: self.scope_validation_enabled,
-            workspace_roots: self.workspace_roots.as_deref().unwrap_or(&[]),
-            unit_types: &d.unit_types,
-            event_targets: &d.event_targets,
-            variables: &d.variables,
-            arrays: &d.arrays,
-            event_namespaces: &d.event_namespaces,
-            events: &d.events,
-            decisions: &d.decisions,
-            decision_categories: &d.decision_categories,
-            operation_phases: &d.operation_phases,
-            operation_tokens: &d.operation_tokens,
-        }
+            &[],
+            &[],
+            self.game_path.clone(),
+            self.styling_enabled,
+            self.scope_validation_enabled,
+            self.workspace_roots.as_deref().unwrap_or(&[]),
+        )
     }
 
     /// Parse `input` and run the given rules + visitors over it starting at
@@ -380,13 +347,11 @@ impl TestCtx {
         let (script, _) = parser::parse_script(input);
         let range_mapper = RangeMapper::new(&script.source);
         let ctx = self.build_context(uri, &script.source, &range_mapper);
-        let rule_refs: Vec<Box<dyn ValidationRule>> = rules;
-        let mut visitor_list: Vec<Box<dyn AstVisitor>> = visitors;
+        let mut registry = crate::rules::registry::registry_from_parts(rules, visitors);
         let mut diags = Vec::new();
         walk_script(
             &script.entries,
-            &mut visitor_list,
-            &rule_refs,
+            &mut registry,
             &ctx,
             &mut diags,
             initial_scope,
@@ -405,52 +370,17 @@ impl<'a> TestCtxRef<'a> {
         source: &'a str,
         range_mapper: &'a RangeMapper,
     ) -> ValidationContext<'a> {
-        // Identical field mapping to TestCtx::build_context — both read the
-        // same ScannerData shape, only ownership differs.
-        let d = self.data;
-        ValidationContext {
+        ValidationContext::from_parts(
+            self.data,
             uri,
             source,
             range_mapper,
-            loc: &d.localization,
-            scripted_triggers: &d.scripted_triggers,
-            scripted_effects: &d.scripted_effects,
-            ideologies: &d.ideologies,
-            sub_ideologies: &d.sub_ideologies,
-            traits: &d.traits,
-            sprites: &d.sprites,
-            ideas: &d.ideas,
-            characters: &d.characters,
-            provinces: &d.provinces,
-            modifier_mappings: &d.modifier_mappings,
-            ignored_loc_regex: &[],
-            comments: &[],
-            sound_effects: &d.sound_effects,
-            country_tags: &d.country_tags,
-            tag_aliases: &d.tag_aliases,
-            buildings: &d.buildings,
-            resources: &d.resources,
-            state_categories: &d.state_categories,
-            continents: &d.continents,
-            strategic_regions: &d.strategic_regions,
-            states: &d.states,
-            terrain_categories: &d.terrain_categories,
-            abilities: &d.abilities,
-            ace_modifiers: &d.ace_modifiers,
-            game_path: self.game_path.clone(),
-            styling_enabled: self.styling_enabled,
-            scope_validation_enabled: self.scope_validation_enabled,
-            workspace_roots: self.workspace_roots.as_deref().unwrap_or(&[]),
-            unit_types: &d.unit_types,
-            event_targets: &d.event_targets,
-            variables: &d.variables,
-            arrays: &d.arrays,
-            event_namespaces: &d.event_namespaces,
-            events: &d.events,
-            decisions: &d.decisions,
-            decision_categories: &d.decision_categories,
-            operation_phases: &d.operation_phases,
-            operation_tokens: &d.operation_tokens,
-        }
+            &[],
+            &[],
+            self.game_path.clone(),
+            self.styling_enabled,
+            self.scope_validation_enabled,
+            self.workspace_roots.as_deref().unwrap_or(&[]),
+        )
     }
 }

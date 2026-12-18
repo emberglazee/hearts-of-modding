@@ -10,15 +10,19 @@ use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity};
 /// (relative to the game path or the .gfx file's directory) and flags
 /// non-standard path separators (`//`, `\`).
 ///
-/// Unlike other rules, this is not registered in the generic rule list
-/// because it requires the `.gfx` file's own path for resolution.
-pub(crate) struct GfxTextureRule<'a> {
-    gfx_file_path: &'a std::path::Path,
+/// Registered by `rules::registry::semantic_registry` only for `.gfx` /
+/// `.gui` URIs (it needs the file's own path for relative resolution); its
+/// `ValidationRule::check_block` runs the same recursive `validate` the
+/// backend used to call directly.
+pub(crate) struct GfxTextureRule {
+    gfx_file_path: std::path::PathBuf,
 }
 
-impl<'a> GfxTextureRule<'a> {
-    pub(crate) fn new(gfx_file_path: &'a std::path::Path) -> Self {
-        Self { gfx_file_path }
+impl GfxTextureRule {
+    pub(crate) fn new(gfx_file_path: &std::path::Path) -> Self {
+        Self {
+            gfx_file_path: gfx_file_path.to_path_buf(),
+        }
     }
 
     pub(crate) fn validate(
@@ -123,6 +127,20 @@ impl<'a> GfxTextureRule<'a> {
                 _ => {}
             }
         }
+    }
+}
+
+impl crate::rules::ValidationRule for GfxTextureRule {
+    /// `check_block` is the entry the registry's block pass calls; texture
+    /// checks recurse internally, so the whole-file pass is the same as the
+    /// old direct `validate(script.entries, ...)` call.
+    fn check_block(
+        &self,
+        entries: &[ast::Entry],
+        ctx: &ValidationContext,
+        diags: &mut Vec<Diagnostic>,
+    ) {
+        self.validate(entries, ctx, diags);
     }
 }
 

@@ -44,14 +44,6 @@ impl ValidationRule for AbilityRule {
             });
         }
     }
-
-    fn check_block(
-        &self,
-        _entries: &[ast::Entry],
-        _ctx: &ValidationContext,
-        _diags: &mut Vec<Diagnostic>,
-    ) {
-    }
 }
 
 /// Track the state of a single ability definition.

@@ -19,7 +19,7 @@ use crate::parser::ast;
 use crate::parser::loc_parser;
 use crate::parser::parser;
 use crate::rules;
-use crate::rules::{ValidationContext, ValidationRule};
+use crate::rules::ValidationContext;
 use crate::scope::scope;
 use crate::utf16_len;
 use crate::utils::lsp_convert::{RangeMapper, ast_related_info_to_lsp, ast_tag_to_lsp};
@@ -3890,23 +3890,6 @@ impl ValidationCtx {
         styling_enabled: bool,
         uri: &str,
     ) {
-        let loc = &self.scanner_data.localization;
-        let st = &self.scanner_data.scripted_triggers;
-        let se = &self.scanner_data.scripted_effects;
-        let id = &self.scanner_data.ideologies;
-        let sid = &self.scanner_data.sub_ideologies;
-        let tr = &self.scanner_data.traits;
-        let sp = &self.scanner_data.sprites;
-        let ids = &self.scanner_data.ideas;
-        let provs = &self.scanner_data.provinces;
-        let mod_maps = &self.scanner_data.modifier_mappings;
-        let ig_loc = self.config.ignored_loc_regex();
-        let buildings = &self.scanner_data.buildings;
-        let resources = &self.scanner_data.resources;
-        let state_categories = &self.scanner_data.state_categories;
-        let s_effects = &self.scanner_data.sound_effects;
-        let ct = &self.scanner_data.country_tags;
-
         let mut comments = Vec::new();
         for entry in &script.entries {
             if let ast::Entry::Comment(c, r) = entry {
@@ -3923,108 +3906,33 @@ impl ValidationCtx {
         // written once at startup in initialize)
         let workspace_roots = self.workspace_roots.load();
         let range_mapper = RangeMapper::new(&script.source);
+        let ignored_loc_regex = self.config.ignored_loc_regex();
 
         // Build validation context
-        let ctx = ValidationContext {
+        let ctx = ValidationContext::from_parts(
+            &self.scanner_data,
             uri,
-            source: &script.source,
-            range_mapper: &range_mapper,
-            loc,
-            scripted_triggers: st,
-            scripted_effects: se,
-            ideologies: id,
-            sub_ideologies: sid,
-            traits: tr,
-            sprites: sp,
-            ideas: ids,
-            characters: &self.scanner_data.characters,
-            provinces: provs,
-            modifier_mappings: mod_maps,
-            ignored_loc_regex: &ig_loc,
-            comments: &comments,
-            sound_effects: s_effects,
-            country_tags: ct,
-            tag_aliases: &self.scanner_data.tag_aliases,
-            buildings,
-            resources,
-            state_categories,
-            continents: &self.scanner_data.continents,
-            strategic_regions: &self.scanner_data.strategic_regions,
-            states: &self.scanner_data.states,
-            terrain_categories: &self.scanner_data.terrain_categories,
-            abilities: &self.scanner_data.abilities,
-            ace_modifiers: &self.scanner_data.ace_modifiers,
+            &script.source,
+            &range_mapper,
+            &comments,
+            &ignored_loc_regex,
             game_path,
             styling_enabled,
-            scope_validation_enabled: self.config.scope_validation_enabled(),
-            workspace_roots: &workspace_roots,
-            unit_types: &self.scanner_data.unit_types,
-            event_targets: &self.scanner_data.event_targets,
-            variables: &self.scanner_data.variables,
-            arrays: &self.scanner_data.arrays,
-            event_namespaces: &self.scanner_data.event_namespaces,
-            events: &self.scanner_data.events,
-            decisions: &self.scanner_data.decisions,
-            decision_categories: &self.scanner_data.decision_categories,
-            operation_phases: &self.scanner_data.operation_phases,
-            operation_tokens: &self.scanner_data.operation_tokens,
-        };
+            self.config.scope_validation_enabled(),
+            &workspace_roots,
+        );
 
-        // ── AST visitors (single traversal, replaces per-rule recursion) ──
-        let mut visitors: Vec<Box<dyn rules::visitor::AstVisitor>> = vec![
-            rules::buildings::BuildingRule::visitor(),
-            rules::portraits::PortraitRule::visitor(),
-            rules::characters::CharacterRule::visitor(),
-            rules::abilities::AbilityRule::visitor(),
-            rules::aces::AceVisitor::visitor(),
-            rules::ai_areas::AiAreaRule::visitor(uri),
-            rules::provinces::ProvinceRule::vp_visitor(),
-            rules::state_definitions::StateDefinitionRule::map_visitor(uri),
-            rules::strategic_regions::StrategicRegionRule::visitor(uri),
-            rules::oob_regiments::OobRegimentVisitor::visitor(),
-            rules::events::EventValidationRule::visitor(),
-            rules::decisions::DecisionsRule::visitor(),
-            rules::ideologies::IdeologyVisitor::visitor(),
-            rules::ideologies::IdeologyDefinitionVisitor::visitor(uri),
-            rules::modifier_usage::ModifierUsageVisitor::visitor(),
-        ];
-
-        // Rules that still use check_assignment / check_block
-        let rules: Vec<Box<dyn ValidationRule>> = vec![
-            Box::new(rules::achievements::AchievementRule),
-            Box::new(rules::abilities::AbilityRule),
-            Box::new(rules::country_tags::CountryTagRule),
-            Box::new(rules::country_metadata::CountryMetadataRule),
-            Box::new(rules::focus_search_filters::FocusSearchFilterRule),
-            Box::new(rules::focus_cost::FocusCostRule),
-            Box::new(rules::ideologies::IdeologyRule),
-            Box::new(rules::ideas::IdeaRule),
-            Box::new(rules::localization::LocalizationRule),
-            Box::new(rules::provinces::ProvinceRule),
-            Box::new(rules::sounds::SoundRule),
-            Box::new(rules::sprites::SpriteRule),
-            Box::new(rules::on_actions::OnActionsRule),
-            Box::new(rules::state_definitions::StateDefinitionRule),
-            Box::new(rules::terrains::TerrainRule),
-            Box::new(rules::traits::TraitRule),
-            Box::new(rules::events::EventValidationRule),
-            Box::new(rules::decisions::DecisionsRule),
-            Box::new(rules::operations::OperationDefinitionRule),
-            Box::new(rules::v2_scope::V2ScopeRule),
-            Box::new(rules::leader_role_skills::LeaderRoleSkillRule),
-            // Variable/flag/array validation (Layer 1)
-            Box::new(rules::variables::VariableRuleState::new(
-                &self.scanner_data.variables,
-                &self.scanner_data.arrays,
-                &self.scanner_data.event_targets,
-            )),
-        ];
+        // ── Semantic rules ──
+        // One registry entry per family; a family's rule and visitor hooks
+        // share one id (abilities, provinces, state definitions, events,
+        // decisions, ideologies) instead of living in two separate lists.
+        let mut registry = rules::registry::semantic_registry(uri, &self.scanner_data);
 
         // Block-level rules: top-level entries only, NO recursion.
-        // Rules that did their own recursion (BuildingRule, PortraitRule, etc.)
-        // have been converted to AstVisitor and have empty check_block.
-        for rule in &rules {
-            rule.check_block(&script.entries, &ctx, diagnostics);
+        for spec in &registry {
+            if let Some(rule) = &spec.rule {
+                rule.check_block(&script.entries, &ctx, diagnostics);
+            }
         }
 
         // ── One AST traversal ──
@@ -4036,22 +3944,11 @@ impl ValidationCtx {
         // Now: 1 traversal, N visitor hooks + M check_assignment calls.
         rules::visitor::walk_script(
             &script.entries,
-            &mut visitors,
-            &rules,
+            &mut registry,
             &ctx,
             diagnostics,
             initial_scope,
             false,
         );
-
-        // Texture file path validation for .gfx and .gui files
-        if uri.ends_with(".gfx") || uri.ends_with(".gui") {
-            if let Ok(url) = uri.parse::<Uri>() {
-                if let Some(gfx_path) = url.to_file_path() {
-                    let gfx_rule = rules::gfx_textures::GfxTextureRule::new(&gfx_path);
-                    gfx_rule.validate(&script.entries, &ctx, diagnostics);
-                }
-            }
-        }
     }
 }

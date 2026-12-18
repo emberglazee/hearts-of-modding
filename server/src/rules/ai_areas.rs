@@ -1,6 +1,6 @@
 use crate::parser::ast;
+use crate::rules::ValidationContext;
 use crate::rules::visitor::AstVisitor;
-use crate::rules::{ValidationContext, ValidationRule};
 use crate::scope::scope::ScopeStack;
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, NumberOrString};
 
@@ -10,16 +10,6 @@ use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, NumberOrString}
 ///
 /// Uses the centralized AST visitor — no per-rule recursion.
 pub(crate) struct AiAreaRule;
-
-impl ValidationRule for AiAreaRule {
-    fn check_block(
-        &self,
-        _entries: &[ast::Entry],
-        _ctx: &ValidationContext,
-        _diags: &mut Vec<Diagnostic>,
-    ) {
-    }
-}
 
 /// Visitor state: tracks whether the current file is an AI areas file,
 /// and whether we're inside a top-level area definition block.
