@@ -84,31 +84,13 @@ impl LanguageServer for Backend {
             }
             if let Some(ignore_list) = options.get("ignoreLocalization").and_then(|v| v.as_array())
             {
-                let mut patterns = Vec::new();
-                for val in ignore_list {
-                    if let Some(s) = val.as_str() {
-                        if let Ok(re) =
-                            regex::Regex::new(&crate::utils::fs_util::escape_filename_chars(s))
-                        {
-                            patterns.push(re);
-                        }
-                    }
-                }
-                self.config.set_ignored_loc_regex(patterns);
+                self.config
+                    .set_ignored_loc_regex(compile_ignore_regexes(ignore_list));
                 let _ig = self.config.ignored_loc_regex();
             }
             if let Some(ignore_list) = options.get("ignoreFiles").and_then(|v| v.as_array()) {
-                let mut patterns = Vec::new();
-                for val in ignore_list {
-                    if let Some(s) = val.as_str() {
-                        if let Ok(re) =
-                            regex::Regex::new(&crate::utils::fs_util::escape_filename_chars(s))
-                        {
-                            patterns.push(re);
-                        }
-                    }
-                }
-                self.config.set_ignored_files_regex(patterns);
+                self.config
+                    .set_ignored_files_regex(compile_ignore_regexes(ignore_list));
                 let _ig = self.config.ignored_files_regex();
             }
             if let Some(enabled) = options
@@ -618,29 +600,15 @@ impl LanguageServer for Backend {
                         .get("ignoreLocalization")
                         .and_then(|v| v.as_array())
                     {
-                        let mut patterns = Vec::new();
-                        for val in ignore_list {
-                            if let Some(s) = val.as_str() {
-                                if let Ok(re) = regex::Regex::new(s) {
-                                    patterns.push(re);
-                                }
-                            }
-                        }
-                        self.config.set_ignored_loc_regex(patterns);
+                        self.config
+                            .set_ignored_loc_regex(compile_ignore_regexes(ignore_list));
                         let _ig = self.config.ignored_loc_regex();
                     }
                     if let Some(ignore_list) =
                         validator.get("ignoreFiles").and_then(|v| v.as_array())
                     {
-                        let mut patterns = Vec::new();
-                        for val in ignore_list {
-                            if let Some(s) = val.as_str() {
-                                if let Ok(re) = regex::Regex::new(s) {
-                                    patterns.push(re);
-                                }
-                            }
-                        }
-                        self.config.set_ignored_files_regex(patterns);
+                        self.config
+                            .set_ignored_files_regex(compile_ignore_regexes(ignore_list));
                         let _ig = self.config.ignored_files_regex();
                     }
                     if let Some(enabled) = validator
@@ -1982,5 +1950,42 @@ fn filter_semantic_tokens_by_range(
             result_id: None,
             data: vec![],
         }),
+    }
+}
+
+/// Compile an ignore-pattern array from either `initialize` options or a live
+/// `didChangeConfiguration` payload.
+///
+/// Both entry points go through the same compilation: the patterns are
+/// filenames at least as often as they are regexes (`event (copy)` is a real
+/// file name), so `escape_filename_chars` applies on every load. Keeping two
+/// paths meant a pattern that worked at startup stopped working after a live
+/// settings change.
+fn compile_ignore_regexes(ignore_list: &[serde_json::Value]) -> Vec<regex::Regex> {
+    ignore_list
+        .iter()
+        .filter_map(|val| val.as_str())
+        .filter_map(|s| regex::Regex::new(&crate::utils::fs_util::escape_filename_chars(s)).ok())
+        .collect()
+}
+
+#[cfg(test)]
+mod ignore_regex_tests {
+    use super::compile_ignore_regexes;
+
+    #[test]
+    fn filename_parens_match_literally_and_bad_patterns_are_skipped() {
+        let patterns = compile_ignore_regexes(&[
+            serde_json::json!("event (copy)"),
+            serde_json::json!("*"),
+            serde_json::json!(42),
+        ]);
+        assert_eq!(
+            patterns.len(),
+            1,
+            "a dangling `*` and a non-string entry are skipped; `(copy)` stays valid"
+        );
+        assert!(patterns[0].is_match("/mod/events/event (copy).txt"));
+        assert!(!patterns[0].is_match("/mod/events/event copy.txt"));
     }
 }

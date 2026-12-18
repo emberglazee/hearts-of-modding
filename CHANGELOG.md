@@ -31,7 +31,7 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Intelligence operations are now validated.** Unknown keys, missing `days`, `operatives`, `network_strength` or `phases`, and wrong value types or ranges in `common/operations/*.txt` are reported as HOM3028 to HOM3032. Phase names are checked against `common/operation_phases/` and token names against `common/operation_tokens/`.
 
-- **Country modifiers are now checked for `supply_factor`.** A national spirit, decision modifier, country leader trait or ideology modifier that uses `supply_factor` reports HOM3033 — the key is a no-op at country scope; use `supply_consumption_factor` instead and invert the value. A quick fix performs the rename and sign inversion, and a file-wide action replaces all such usages when the file has more than one.
+- **Country modifiers are now checked for `supply_factor`.** A national spirit, decision modifier, country leader trait or ideology modifier that uses `supply_factor` reports HOM3033: the key is a no-op at country scope; use `supply_consumption_factor` instead and invert the value. A quick fix performs the rename and sign inversion, and a file-wide action replaces all such usages when the file has more than one.
 
 - **Operation definitions, phases and tokens now highlight and hover.** Hovering an operation lists its duration, operatives, network strength, risk chance, phases and tokens, and hovering a phase or token shows where it is defined.
 
@@ -50,6 +50,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 - **`can_guarantee_other_ideologies` inside an ideology's `rules` block no longer reports HOM004.** The whole `rules` block is treated as a modifier bag like an idea's `rule` block.
 
 - **`FROM.FROM` inside an operation's effect blocks is now the selected state.** State-only effects such as `add_resistance_target` no longer report HOM004 in `common/operations/*.txt`.
+
+- **Changing `hoi4.validator.ignoreFiles` or `hoi4.validator.ignoreLocalization` while the editor is open now behaves like startup.** A pattern with literal parentheses, brackets or braces, such as `event (copy)`, could stop ignoring its file after a live settings change until the extension reloaded.
 
 ## [v0.35.0] - 2026-12-14
 

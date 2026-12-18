@@ -60,6 +60,7 @@ server/src/
 ├── cli_analyze.rs        # in-process `hom-lsp analyze` over a private socket (same Backend, no transport setup)
 ├── backend.rs            # Backend struct + ValidationCtx + AST/loc caches + compute_pool (Rayon) + entity/completion caches
 ├── config.rs             # Config struct (ArcSwap + AtomicBool + AtomicU8 log_level + Regex fields)
+├── document.rs           # DocumentSnapshot skeleton: DocKind + line-data URI predicate, lazy LineIndex/RangeMapper
 ├── log_level.rs          # LogLevel enum (error/warn/info/debug/trace, AtomicU8)
 ├── test_support.rs       # TestCtx / TestCtxRef builders for ValidationContext
 ├── data/                 # Static databases & shared data
@@ -75,6 +76,7 @@ server/src/
 ├── lsp/                  # LSP protocol handlers
 │   ├── mod.rs
 │   ├── handler.rs        # impl LanguageServer for Backend — all LSP protocol handlers
+│   ├── capabilities.rs   # Server capability advert + semantic-token legend (one table; server_capabilities())
 │   ├── semantic_tokens.rs # Context-aware highlighting (script, .yml loc, .csv map files)
 │   ├── inlay_hint_handler.rs # Inlay hints (idea prefix, loc previews/missing, @constants, translation overlay)
 │   ├── folding_range_handler.rs # Folding ranges from live text (braces, comments, sections)
@@ -153,9 +155,9 @@ server/src/
 │   ├── modifier_display.rs # Modifier display formatting
 │   ├── mod_registry.rs   # Paradox mod registry path detection + submod resolution
 │   └── symbol_search.rs  # Symbol search utilities
-└── tests/                # 40 test modules (+ mod.rs); 861 #[test] fns in src (365 here, 496 inline across 60 files)
+└── tests/                # 41 test modules (+ mod.rs); 870 #[test] fns in src (370 here, 500 inline across 61 files)
     ├── mod.rs
-    ├── abilities.rs, backend.rs, cursor_scope_flags.rs
+    ├── abilities.rs, architecture.rs, backend.rs, cursor_scope_flags.rs
     ├── decision_activation.rs, decision_highlight.rs, decision_state_target.rs
     ├── dependency_resolution.rs, events.rs, filename_checksum.rs
     ├── formatting.rs, history_countries_scope.rs, hover_scripted.rs
@@ -214,7 +216,7 @@ server/src/
 - **Validation system:** Uses a `ValidationRule` trait with `check_assignment` / `check_block` hooks, plus an `AstVisitor` trait with `enter_assignment` / `exit_assignment` / `after_walk` hooks. Both share one centralized AST traversal via `rules::visitor::walk_script()`. Rules are registered in `Backend::check_semantic` (visitor list + rule list) and receive a `ValidationContext` with scanner data refs. Diagnostic codes prefixed HOM (HOM001–HOM6007) defined in `validation/advanced_validation.rs`. **Rules must emit diagnostic ranges via `ctx.range(&ast::Range)`** — the `ValidationContext` carries a `RangeMapper` (`range_mapper`) so squiggle columns are UTF-16-correct; do not call `ast_range_to_lsp` from rules. `ParentContext` tells a rule whether the key it is checking is an invocation or a parameter of the enclosing block (`promote_leader` inside `add_country_leader_role` is the canonical false-positive case).
 - **AST caching:** `Backend` keeps a `document_asts: DashMap<String, (Arc<ast::Script>, Vec<(String, ast::Range)>)>` — parsed ASTs are cached per URI. Each open document also has a `CancellationToken` in `document_cancellation_tokens` so stale AST parses (from rapid editing) are cancelled. Loc files get the parallel `document_locs` cache (open docs only). For unopened workspace files, ASTs are parsed on demand and not cached. `did_change` is debounced to avoid parse storms.
 - **ByteSpan AST nodes:** AST nodes (`ast.rs`) store `start..end` byte offsets instead of owned strings, reducing memory and parsing time. Actual text is resolved against the source on demand.
-- **Test suite:** 861 `#[test]` functions total — 365 in `server/src/tests/` across 40 modules, 496 in inline `#[cfg(test)]` modules across 60 files elsewhere. Run `cargo test --locked --bin hom-lsp` from `server/` (binary crate; `--lib` runs 0 tests silently). The shared `test_support::TestCtx` builder is the only supported way to construct a `ValidationContext` in tests.
+- **Test suite:** 870 `#[test]` functions total — 370 in `server/src/tests/` across 41 modules, 500 in inline `#[cfg(test)]` modules across 61 files elsewhere. Run `cargo test --locked --bin hom-lsp` from `server/` (binary crate; `--lib` runs 0 tests silently). The shared `test_support::TestCtx` builder is the only supported way to construct a `ValidationContext` in tests.
 - **did_change_watched_files:** Dynamic file watcher registration (`**/*.{txt,yml,asset,gfx,gui,csv,lua,mod}`). External file ops (Git branch switch, file explorer rename, etc.) trigger incremental rescans or `remove_path_from_scanner_data()` — no full re-scan needed. Workspace scan / disk-based validation passes must skip open documents (`self.documents`) — `validate_document` owns live-buffer diagnostics.
 - **Locale decorators (VS Code):** `locColorDecorator.ts` (client-side) provides editor decorations for localization `§X` color codes and escaped `\n`/`\"`, showing rendered colour and escaped characters directly in the editor. `bomChecker.ts` handles BOM checks for open loc files.
 - **Bracket-matching error recovery:** The parser recovers from missing brackets rather than cascading parse failures through the rest of the file.
