@@ -5,6 +5,24 @@ use tower_lsp_server::ls_types::{
     DiagnosticRelatedInformation, DiagnosticTag, Location, Position, Range, Uri,
 };
 
+/// `file://` URI for a definition path stored without one.
+///
+/// Canonicalizes when the file exists so symlinked roots resolve to the real
+/// path VS Code reports; falls back to the server CWD joined with `path`, then
+/// to a hand-built `file://` string when `Uri::from_file_path` rejects the
+/// path. Shared by workspace symbol search and call hierarchy, which both
+/// build locations from scanner-stored paths.
+pub(crate) fn path_to_url(path: &str) -> Uri {
+    let abs_path = std::path::Path::new(path)
+        .canonicalize()
+        .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join(path));
+    Uri::from_file_path(&abs_path).unwrap_or_else(|| {
+        format!("file://{}", abs_path.to_string_lossy().replace("\\", "/"))
+            .parse::<Uri>()
+            .unwrap()
+    })
+}
+
 /// Converts AST byte-column ranges into LSP UTF-16-column ranges.
 ///
 /// `ast::Range` stores `start_col`/`end_col` as per-line **byte** offsets,

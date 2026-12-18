@@ -1,21 +1,10 @@
 use crate::utils::fs_util::fuzzy_match;
-use crate::utils::lsp_convert::RangeMapper;
+use crate::utils::lsp_convert::{RangeMapper, path_to_url};
 use std::collections::HashMap;
 
 use tower_lsp_server::ls_types::{
-    Location, Position as LspPosition, Range as LspRange, SymbolInformation, SymbolKind, Uri,
+    Location, Position as LspPosition, Range as LspRange, SymbolInformation, SymbolKind,
 };
-
-fn path_to_url(path: &str) -> Uri {
-    let abs_path = std::path::Path::new(path)
-        .canonicalize()
-        .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join(path));
-    Uri::from_file_path(&abs_path).unwrap_or_else(|| {
-        format!("file://{}", abs_path.to_string_lossy().replace("\\", "/"))
-            .parse::<Uri>()
-            .unwrap()
-    })
-}
 
 /// Generate workspace symbols from indexed data
 pub async fn generate_workspace_symbols(

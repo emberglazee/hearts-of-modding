@@ -1,4 +1,5 @@
 pub mod call_hierarchy;
+pub mod capabilities;
 pub mod code_action_handler;
 pub mod completion_handler;
 pub mod document_highlight_handler;

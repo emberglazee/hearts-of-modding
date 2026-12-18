@@ -1,23 +1,12 @@
 use crate::parser::ast::{Entry, Range, Value};
 use crate::scanner::incremental_scanner::index_key;
-use crate::utils::lsp_convert::RangeMapper;
+use crate::utils::lsp_convert::{RangeMapper, path_to_url};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tower_lsp_server::ls_types::{
     CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall,
     Position as LspPosition, SymbolKind, Uri,
 };
-
-fn path_to_url(path: &str) -> Uri {
-    let abs_path = std::path::Path::new(path)
-        .canonicalize()
-        .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join(path));
-    Uri::from_file_path(&abs_path).unwrap_or_else(|| {
-        format!("file://{}", abs_path.to_string_lossy().replace("\\", "/"))
-            .parse::<Uri>()
-            .unwrap()
-    })
-}
 
 /// Call hierarchy information for a symbol
 #[derive(Debug, Clone)]

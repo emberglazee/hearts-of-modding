@@ -2600,6 +2600,88 @@ impl ValidationCtx {
         relative_to_root(&path.to_string_lossy(), &root.to_string_lossy())
     }
 
+    /// Parse a document for validation.
+    ///
+    /// Only documents open in the editor use the shared AST cache; a
+    /// workspace-scanned file parses without caching because VS Code never
+    /// sends `did_close` for it, so cached ASTs would accumulate for the life
+    /// of the server.
+    fn parse_validation_ast(
+        &self,
+        uri: &str,
+        content: &str,
+    ) -> (Arc<ast::Script>, Vec<(String, ast::Range)>) {
+        if self.documents.contains_key(uri) {
+            self.ensure_ast_cached(uri)
+                .unwrap_or_else(|| self.cache_ast(uri, content))
+        } else {
+            let (script, errors) = parser::parse_script(content);
+            (Arc::new(script), errors)
+        }
+    }
+
+    /// Turn parser errors into diagnostics. One mapping for every validation
+    /// path: each recovery family owns its code and severity here.
+    fn push_parse_error_diagnostics(
+        diagnostics: &mut Vec<Diagnostic>,
+        parse_errors: &[(String, ast::Range)],
+        mapper: &RangeMapper,
+    ) {
+        for (msg, range) in parse_errors {
+            let (severity, code) = if msg.starts_with(advanced_validation::IMPLICIT_EOF_CLOSE) {
+                (
+                    Some(DiagnosticSeverity::INFORMATION),
+                    Some(NumberOrString::String(
+                        advanced_validation::IMPLICIT_EOF_CLOSE.to_string(),
+                    )),
+                )
+            } else if msg.starts_with(advanced_validation::STRAY_BRACE) {
+                (
+                    Some(DiagnosticSeverity::INFORMATION),
+                    Some(NumberOrString::String(
+                        advanced_validation::STRAY_BRACE.to_string(),
+                    )),
+                )
+            } else if msg.starts_with(advanced_validation::SECTION_SIGN_IN_VALUE) {
+                (
+                    Some(DiagnosticSeverity::WARNING),
+                    Some(NumberOrString::String(
+                        advanced_validation::SECTION_SIGN_IN_VALUE.to_string(),
+                    )),
+                )
+            } else if msg.starts_with(advanced_validation::DOUBLE_ASSIGNMENT) {
+                (
+                    Some(DiagnosticSeverity::ERROR),
+                    Some(NumberOrString::String(
+                        advanced_validation::DOUBLE_ASSIGNMENT.to_string(),
+                    )),
+                )
+            } else if msg.starts_with(advanced_validation::MALFORMED_LEADING_DOT_NUMBER) {
+                (
+                    Some(DiagnosticSeverity::ERROR),
+                    Some(NumberOrString::String(
+                        advanced_validation::MALFORMED_LEADING_DOT_NUMBER.to_string(),
+                    )),
+                )
+            } else {
+                (
+                    Some(DiagnosticSeverity::ERROR),
+                    Some(NumberOrString::String(
+                        advanced_validation::PARSE_ERROR.to_string(),
+                    )),
+                )
+            };
+            diagnostics.push(Diagnostic {
+                range: mapper.range(range),
+                severity,
+                message: msg.clone(),
+                code,
+                source: Some("Hearts of Modding".to_string()),
+                ..Default::default()
+            });
+        }
+    }
+
     pub(crate) fn validate_content(
         &self,
         uri: &Uri,
@@ -2699,138 +2781,16 @@ impl ValidationCtx {
         } else if uri.as_str().contains("/common/strategic_regions/")
             && uri.as_str().ends_with(".txt")
         {
-            // Only cache the AST if the document is actively open in the editor.
-            // Workspace-scanned files are parsed but NOT cached — they'd leak RAM
-            // since VS Code never sends did_close for them.
-            let (script, parse_errors) = if self.documents.contains_key(uri.as_str()) {
-                self.ensure_ast_cached(uri.as_str())
-                    .unwrap_or_else(|| self.cache_ast(uri.as_str(), content))
-            } else {
-                let (s, e) = parser::parse_script(content);
-                (Arc::new(s), e)
-            };
-            for (msg, range) in &parse_errors {
-                let (severity, code) = if msg.starts_with(advanced_validation::IMPLICIT_EOF_CLOSE) {
-                    (
-                        Some(DiagnosticSeverity::INFORMATION),
-                        Some(NumberOrString::String(
-                            advanced_validation::IMPLICIT_EOF_CLOSE.to_string(),
-                        )),
-                    )
-                } else if msg.starts_with(advanced_validation::STRAY_BRACE) {
-                    (
-                        Some(DiagnosticSeverity::INFORMATION),
-                        Some(NumberOrString::String(
-                            advanced_validation::STRAY_BRACE.to_string(),
-                        )),
-                    )
-                } else if msg.starts_with(advanced_validation::SECTION_SIGN_IN_VALUE) {
-                    (
-                        Some(DiagnosticSeverity::WARNING),
-                        Some(NumberOrString::String(
-                            advanced_validation::SECTION_SIGN_IN_VALUE.to_string(),
-                        )),
-                    )
-                } else if msg.starts_with(advanced_validation::DOUBLE_ASSIGNMENT) {
-                    (
-                        Some(DiagnosticSeverity::ERROR),
-                        Some(NumberOrString::String(
-                            advanced_validation::DOUBLE_ASSIGNMENT.to_string(),
-                        )),
-                    )
-                } else if msg.starts_with(advanced_validation::MALFORMED_LEADING_DOT_NUMBER) {
-                    (
-                        Some(DiagnosticSeverity::ERROR),
-                        Some(NumberOrString::String(
-                            advanced_validation::MALFORMED_LEADING_DOT_NUMBER.to_string(),
-                        )),
-                    )
-                } else {
-                    (
-                        Some(DiagnosticSeverity::ERROR),
-                        Some(NumberOrString::String(
-                            advanced_validation::PARSE_ERROR.to_string(),
-                        )),
-                    )
-                };
-                diagnostics.push(Diagnostic {
-                    range: mapper.range(range),
-                    severity,
-                    message: msg.clone(),
-                    code,
-                    source: Some("Hearts of Modding".to_string()),
-                    ..Default::default()
-                });
-            }
+            let (script, parse_errors) = self.parse_validation_ast(uri.as_str(), content);
+            Self::push_parse_error_diagnostics(&mut diagnostics, &parse_errors, &mapper);
             self.validate_strategic_region_content(&script, &mut diagnostics);
             self.check_semantic(&script, &mut diagnostics, styling_enabled, uri.as_str());
             script_opt = Some(script);
         } else if uri.as_str().ends_with(".csv") {
             // Do not parse other CSV files as clausewitz scripts
         } else {
-            // Only cache the AST if the document is actively open in the editor.
-            // Workspace-scanned files are parsed but NOT cached — they'd leak RAM
-            // since VS Code never sends did_close for them.
-            let (script, parse_errors) = if self.documents.contains_key(uri.as_str()) {
-                self.ensure_ast_cached(uri.as_str())
-                    .unwrap_or_else(|| self.cache_ast(uri.as_str(), content))
-            } else {
-                let (s, e) = parser::parse_script(content);
-                (Arc::new(s), e)
-            };
-            for (msg, range) in &parse_errors {
-                let (severity, code) = if msg.starts_with(advanced_validation::IMPLICIT_EOF_CLOSE) {
-                    (
-                        Some(DiagnosticSeverity::INFORMATION),
-                        Some(NumberOrString::String(
-                            advanced_validation::IMPLICIT_EOF_CLOSE.to_string(),
-                        )),
-                    )
-                } else if msg.starts_with(advanced_validation::STRAY_BRACE) {
-                    (
-                        Some(DiagnosticSeverity::INFORMATION),
-                        Some(NumberOrString::String(
-                            advanced_validation::STRAY_BRACE.to_string(),
-                        )),
-                    )
-                } else if msg.starts_with(advanced_validation::SECTION_SIGN_IN_VALUE) {
-                    (
-                        Some(DiagnosticSeverity::WARNING),
-                        Some(NumberOrString::String(
-                            advanced_validation::SECTION_SIGN_IN_VALUE.to_string(),
-                        )),
-                    )
-                } else if msg.starts_with(advanced_validation::DOUBLE_ASSIGNMENT) {
-                    (
-                        Some(DiagnosticSeverity::ERROR),
-                        Some(NumberOrString::String(
-                            advanced_validation::DOUBLE_ASSIGNMENT.to_string(),
-                        )),
-                    )
-                } else if msg.starts_with(advanced_validation::MALFORMED_LEADING_DOT_NUMBER) {
-                    (
-                        Some(DiagnosticSeverity::ERROR),
-                        Some(NumberOrString::String(
-                            advanced_validation::MALFORMED_LEADING_DOT_NUMBER.to_string(),
-                        )),
-                    )
-                } else {
-                    (
-                        Some(DiagnosticSeverity::ERROR),
-                        Some(NumberOrString::String(
-                            advanced_validation::PARSE_ERROR.to_string(),
-                        )),
-                    )
-                };
-                diagnostics.push(Diagnostic {
-                    range: mapper.range(range),
-                    severity,
-                    message: msg.clone(),
-                    code,
-                    source: Some("Hearts of Modding".to_string()),
-                    ..Default::default()
-                });
-            }
+            let (script, parse_errors) = self.parse_validation_ast(uri.as_str(), content);
+            Self::push_parse_error_diagnostics(&mut diagnostics, &parse_errors, &mapper);
             // Semantic validation
             self.check_semantic(&script, &mut diagnostics, styling_enabled, uri.as_str());
             script_opt = Some(script);
