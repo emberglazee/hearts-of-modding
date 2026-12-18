@@ -171,6 +171,46 @@ impl EntityKind {
         }
     }
 
+    /// Workspace-symbol kind for entity kinds that `lsp::workspace_symbols`
+    /// enumerates (`None` for kinds with no workspace-symbol row). Single
+    /// source for the SymbolKind literals the symbol loops used to hardcode.
+    pub(crate) fn symbol_kind(self) -> Option<tower_lsp_server::ls_types::SymbolKind> {
+        use tower_lsp_server::ls_types::SymbolKind;
+        Some(match self {
+            EntityKind::CustomModifier => SymbolKind::PROPERTY,
+            EntityKind::Achievement | EntityKind::Event => SymbolKind::EVENT,
+            EntityKind::Idea => SymbolKind::CLASS,
+            EntityKind::Trait => SymbolKind::STRUCT,
+            EntityKind::ScriptedTrigger
+            | EntityKind::ScriptedEffect
+            | EntityKind::ScriptedLoc
+            | EntityKind::AdjacencyRule
+            | EntityKind::Ability => SymbolKind::FUNCTION,
+            EntityKind::State
+            | EntityKind::SupplyNode
+            | EntityKind::Railway
+            | EntityKind::MapBuilding
+            | EntityKind::UnitStack
+            | EntityKind::WeatherPosition
+            | EntityKind::Adjacency
+            | EntityKind::StrategicRegion
+            | EntityKind::Technology => SymbolKind::OBJECT,
+            EntityKind::Localization => SymbolKind::STRING,
+            EntityKind::Ideology | EntityKind::Portrait => SymbolKind::ENUM,
+            EntityKind::SubIdeology => SymbolKind::ENUM_MEMBER,
+            EntityKind::Sprite | EntityKind::ColorCode => SymbolKind::CONSTANT,
+            EntityKind::Character => SymbolKind::STRUCT,
+            EntityKind::Variable => SymbolKind::VARIABLE,
+            EntityKind::Sound
+            | EntityKind::SoundEffect
+            | EntityKind::Falloff
+            | EntityKind::SoundCategory => SymbolKind::EVENT,
+            EntityKind::TechnologyTag => SymbolKind::NAMESPACE,
+            EntityKind::UnitType => SymbolKind::CLASS,
+            _ => return None,
+        })
+    }
+
     /// True for the symbol families the rename capability edits
     /// (`Event`, `ScriptedTrigger`, `ScriptedEffect`, `Idea`, `Character`,
     /// `Variable`, `Ability`, `ColorCode`). Single source for rename
@@ -878,6 +918,29 @@ mod tests {
         ] {
             assert!(!kind.is_renameable(), "{kind:?} must not be renameable");
         }
+    }
+
+    #[test]
+    fn workspace_symbol_kinds_cover_enumerated_entities() {
+        use tower_lsp_server::ls_types::SymbolKind;
+        assert_eq!(
+            EntityKind::Achievement.symbol_kind(),
+            Some(SymbolKind::EVENT)
+        );
+        assert_eq!(
+            EntityKind::SupplyNode.symbol_kind(),
+            Some(SymbolKind::OBJECT)
+        );
+        assert_eq!(
+            EntityKind::TechnologyTag.symbol_kind(),
+            Some(SymbolKind::NAMESPACE)
+        );
+        assert_eq!(
+            EntityKind::Localization.symbol_kind(),
+            Some(SymbolKind::STRING)
+        );
+        assert_eq!(EntityKind::UnitType.symbol_kind(), Some(SymbolKind::CLASS));
+        assert_eq!(EntityKind::EventNamespace.symbol_kind(), None);
     }
 
     #[test]

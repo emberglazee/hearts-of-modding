@@ -3,7 +3,7 @@ use crate::utils::lsp_convert::{RangeMapper, path_to_url};
 use std::collections::HashMap;
 
 use tower_lsp_server::ls_types::{
-    Location, Position as LspPosition, Range as LspRange, SymbolInformation, SymbolKind,
+    Location, Position as LspPosition, Range as LspRange, SymbolInformation,
 };
 
 /// Generate workspace symbols from indexed data
@@ -25,7 +25,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::PROPERTY,
+                kind: crate::data::entity_lookup::EntityKind::CustomModifier
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -47,7 +49,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::EVENT,
+                kind: crate::data::entity_lookup::EntityKind::Achievement
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -69,7 +73,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: id.to_string(),
-                kind: SymbolKind::EVENT,
+                kind: crate::data::entity_lookup::EntityKind::Event
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -90,7 +96,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::CLASS,
+                kind: crate::data::entity_lookup::EntityKind::Idea
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -111,7 +119,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::STRUCT,
+                kind: crate::data::entity_lookup::EntityKind::Trait
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -133,7 +143,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::FUNCTION,
+                kind: crate::data::entity_lookup::EntityKind::ScriptedTrigger
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -154,7 +166,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::FUNCTION,
+                kind: crate::data::entity_lookup::EntityKind::ScriptedEffect
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -175,7 +189,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::FUNCTION,
+                kind: crate::data::entity_lookup::EntityKind::ScriptedLoc
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -196,7 +212,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: format!("State {}: {}", id, state.name),
-                kind: SymbolKind::OBJECT,
+                kind: crate::data::entity_lookup::EntityKind::State
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -218,7 +236,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name,
-                kind: SymbolKind::OBJECT,
+                kind: crate::data::entity_lookup::EntityKind::SupplyNode
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -246,7 +266,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name,
-                kind: SymbolKind::OBJECT,
+                kind: crate::data::entity_lookup::EntityKind::Railway
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -277,7 +299,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name,
-                kind: SymbolKind::OBJECT,
+                kind: crate::data::entity_lookup::EntityKind::MapBuilding
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -308,7 +332,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name,
-                kind: SymbolKind::OBJECT,
+                kind: crate::data::entity_lookup::EntityKind::UnitStack
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -339,7 +365,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name,
-                kind: SymbolKind::OBJECT,
+                kind: crate::data::entity_lookup::EntityKind::WeatherPosition
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -374,7 +402,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name,
-                kind: SymbolKind::OBJECT,
+                kind: crate::data::entity_lookup::EntityKind::Adjacency
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -404,7 +434,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::FUNCTION,
+                kind: crate::data::entity_lookup::EntityKind::AdjacencyRule
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -425,7 +457,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: format!("Strategic Region {}: {}", id, region.name),
-                kind: SymbolKind::OBJECT,
+                kind: crate::data::entity_lookup::EntityKind::StrategicRegion
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -449,7 +483,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::STRING,
+                kind: crate::data::entity_lookup::EntityKind::Localization
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -476,7 +512,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::ENUM,
+                kind: crate::data::entity_lookup::EntityKind::Ideology
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -498,7 +536,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::ENUM_MEMBER,
+                kind: crate::data::entity_lookup::EntityKind::SubIdeology
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -519,7 +559,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::CONSTANT,
+                kind: crate::data::entity_lookup::EntityKind::Sprite
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -540,7 +582,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::STRUCT,
+                kind: crate::data::entity_lookup::EntityKind::Character
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -562,7 +606,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::FUNCTION,
+                kind: crate::data::entity_lookup::EntityKind::Ability
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -583,7 +629,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::ENUM,
+                kind: crate::data::entity_lookup::EntityKind::Portrait
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -609,7 +657,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: display,
-                kind: SymbolKind::CONSTANT,
+                kind: crate::data::entity_lookup::EntityKind::ColorCode
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -632,7 +682,9 @@ pub async fn generate_workspace_symbols(
                 #[allow(deprecated)]
                 symbols.push(SymbolInformation {
                     name: name.to_string(),
-                    kind: SymbolKind::VARIABLE,
+                    kind: crate::data::entity_lookup::EntityKind::Variable
+                        .symbol_kind()
+                        .expect("workspace symbol kind"),
                     tags: None,
                     deprecated: None,
                     location: Location {
@@ -654,7 +706,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::EVENT,
+                kind: crate::data::entity_lookup::EntityKind::Sound
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -675,7 +729,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::EVENT,
+                kind: crate::data::entity_lookup::EntityKind::SoundEffect
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -696,7 +752,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::EVENT,
+                kind: crate::data::entity_lookup::EntityKind::Falloff
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -717,7 +775,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::EVENT,
+                kind: crate::data::entity_lookup::EntityKind::SoundCategory
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -739,7 +799,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::OBJECT,
+                kind: crate::data::entity_lookup::EntityKind::Technology
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -765,7 +827,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::NAMESPACE,
+                kind: crate::data::entity_lookup::EntityKind::TechnologyTag
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
@@ -786,7 +850,9 @@ pub async fn generate_workspace_symbols(
             #[allow(deprecated)]
             symbols.push(SymbolInformation {
                 name: name.to_string(),
-                kind: SymbolKind::CLASS,
+                kind: crate::data::entity_lookup::EntityKind::UnitType
+                    .symbol_kind()
+                    .expect("workspace symbol kind"),
                 tags: None,
                 deprecated: None,
                 location: Location {
