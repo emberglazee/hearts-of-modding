@@ -77,7 +77,10 @@ server/src/
 │   └── layered_value.rs  # VFS layering: LayeredValue<T> preserves vanilla→mod→submod layers
 ├── lsp/                  # LSP protocol handlers
 │   ├── mod.rs
-│   ├── handler.rs        # impl LanguageServer for Backend — all LSP protocol handlers
+│   ├── handler.rs        # impl LanguageServer for Backend — LSP protocol method delegates
+│   ├── bootstrap.rs      # initialize + initialized: workspace roots, VFS overlay build, scan join, watchers
+│   ├── config_sync.rs    # did_change_configuration: applies settings blocks to Config + re-validation
+│   ├── document_sync.rs  # did_open/did_change/did_save/did_close/did_change_watched_files lifecycle + debounced parses
 │   ├── capabilities.rs   # Server capability advert + semantic-token legend (one table; server_capabilities())
 │   ├── diagnostics_service.rs # DiagnosticsService: workspace_problem_uris bookkeeping + publish/clear transitions (open-doc vs workspace-owned)
 │   ├── semantic_tokens.rs # Context-aware highlighting (script, .yml loc, .csv map files)
