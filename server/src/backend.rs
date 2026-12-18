@@ -157,7 +157,7 @@ pub(crate) fn relative_to_root(path_str: &str, root_str: &str) -> Option<String>
 
 pub(crate) struct Backend {
     pub(crate) client: Client,
-    pub(crate) documents: Arc<DashMap<String, String>>,
+    pub(crate) documents: Arc<DashMap<String, Arc<String>>>,
     pub(crate) document_asts: Arc<DashMap<String, (Arc<ast::Script>, Vec<(String, ast::Range)>)>>,
     /// Cached `.yml` loc parse results, mirroring `document_asts` — hover and
     /// validation share ONE parse instead of re-parsing the whole loc file per
@@ -286,7 +286,7 @@ impl Backend {
 /// validation tasks only need `&ValidationCtx` — no `&mut` required.
 pub(crate) struct ValidationCtx {
     pub(crate) scanner_data: Arc<ScannerData>,
-    pub(crate) documents: Arc<DashMap<String, String>>,
+    pub(crate) documents: Arc<DashMap<String, Arc<String>>>,
     pub(crate) document_asts: Arc<DashMap<String, (Arc<ast::Script>, Vec<(String, ast::Range)>)>>,
     pub(crate) document_locs: Arc<DashMap<String, Arc<crate::parser::loc_parser::LocParseOutcome>>>,
     pub(crate) config: Arc<Config>,
@@ -321,36 +321,6 @@ impl Backend {
                 None => crate::utils::map_config::get_map_config(std::path::Path::new(".")),
             },
         }
-    }
-
-    /// Non-script, line-oriented data files (csv + the map-adjacent text
-    /// files the engine parses line-by-line).
-    ///
-    /// These must NOT be run through the HOI4 script parser. Doing so for a
-    /// big file (e.g. a 10 MB `map/unitstacks.txt`) is catastrophic: every
-    /// `;`-terminated line is data, the script parser fails each one, and
-    /// every failure scans the remaining file for brace-resync — O(n²) over
-    /// ~264k lines (observed >200 s parse). The engine reads these files as
-    /// plain data; validation happens in dedicated line-based validators
-    /// (`validate_unitstacks_content` et al.) or not at all (plain `.csv`).
-    ///
-    /// The list lives in `scanner::incremental_scanner::is_line_data_path` so
-    /// the LSP entry points here and the incremental updater cannot drift. It
-    /// returns `true` for `*.csv` and the `map/*.txt` tables; the
-    /// map-config-named `adjacencies` file is checked here as well, because it
-    /// is line-data even when its name is not `*.csv`.
-    ///
-    /// `map/adjacency_rules.txt` is NOT line-data, despite an earlier claim in
-    /// this comment: it is script (`adjacency_rule = { ... }` — 76 braces and
-    /// zero semicolons in vanilla), and the full scan parses it with
-    /// `parse_script`. Listing it here is what kept it out of the incremental
-    /// path.
-    pub(crate) fn is_line_data_uri(
-        &self,
-        uri: &str,
-        map_config: &crate::utils::map_config::MapConfig,
-    ) -> bool {
-        crate::document::is_line_data_uri(uri, map_config)
     }
 
     /// Build the §-symbol → hex-colour map from scanned `interface/*.gfx`
@@ -478,7 +448,7 @@ impl Backend {
         }
 
         // Stale or no cache — re-parse from current document content.
-        let content = self.documents.get(uri)?.clone();
+        let content = self.documents.get(uri)?.value().clone();
         let (script, errors) = tokio::task::spawn_blocking(move || parser::parse_script(&content))
             .await
             .ok()?;
@@ -947,7 +917,7 @@ impl Backend {
 
     pub(crate) async fn validate_document(&self, uri: Uri) {
         let content = match self.documents.get(uri.as_str()) {
-            Some(c) => c.clone(),
+            Some(c) => c.value().clone(),
             _ => {
                 return;
             }

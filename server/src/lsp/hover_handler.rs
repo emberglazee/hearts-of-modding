@@ -1,4 +1,5 @@
 use crate::Backend;
+use crate::document::DocKind;
 use crate::parser::ast;
 use crate::parser::loc_parser;
 use crate::parser::parser;
@@ -6,7 +7,6 @@ use crate::scanner::ideology_scanner::IdeologyModifierEntry;
 use crate::scope::scope;
 use crate::utils::loc_preview::paradox_to_markdown;
 use crate::utils::loc_preview::paradox_to_markdown_with_flags;
-use crate::utils::lsp_convert::RangeMapper;
 use crate::utils::modifier_display;
 use crate::utils::symbol_search::find_identifier_at;
 use crate::validation::modifier_format::format_modifier_value;
@@ -39,18 +39,19 @@ impl Backend {
                 &crate::utils::loc_preview::FLAG_CACHE,
             )
         };
-        if let Some(content) = self.documents.get(&uri) {
-            let mapper = RangeMapper::new(&content);
-            if uri.ends_with(".yml") {
+        if let Some(view) = self.doc_view(&uri) {
+            let content = view.text();
+            let mapper = view.range_mapper();
+            if view.kind() == DocKind::Loc {
                 // Use the shared loc parse cache (populated by did_open/
                 // did_change/did_save) — parse_loc_file used to re-parse the
                 // whole .yml on every hover.
-                let cached = self.ensure_loc_cached(&uri, &content, &uri);
+                let cached = self.ensure_loc_cached(&uri, content, &uri);
                 let locs = &cached.0;
                 let global_loc = &self.scanner_data.localization;
                 // Loc entry columns are byte-based; convert the UTF-16 cursor to
                 // byte so hover hits the key/value on multi-byte lines.
-                let byte_position = crate::utils::lsp_convert::to_byte_position(&content, position);
+                let byte_position = crate::utils::lsp_convert::to_byte_position(content, position);
                 for entry in locs.values() {
                     // Check key
                     if byte_position.line == entry.range.start_line
@@ -580,7 +581,7 @@ impl Backend {
 
             {
                 let (script, _) = self.ensure_ast_cached(&uri).unwrap_or_else(|| {
-                    let (s, e) = parser::parse_script(&content);
+                    let (s, e) = parser::parse_script(content);
                     (Arc::new(s), e)
                 });
                 let initial_scope = scope::initial_scope_for_uri(&uri);

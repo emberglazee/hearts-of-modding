@@ -60,7 +60,7 @@ server/src/
 ├── cli_analyze.rs        # in-process `hom-lsp analyze` over a private socket (same Backend, no transport setup)
 ├── backend.rs            # Backend struct + ValidationCtx + AST/loc caches + compute_pool (Rayon) + entity/completion caches
 ├── config.rs             # Config struct (ArcSwap + AtomicBool + AtomicU8 log_level + Regex fields)
-├── document.rs           # DocumentSnapshot skeleton: DocKind + line-data URI predicate, lazy LineIndex/RangeMapper
+├── document.rs           # Document layer: DocKind/classify_doc_kind, is_line_data_uri, DocumentSnapshot + DocView (Arc text, lazy LineIndex/RangeMapper), Backend::doc_view
 ├── log_level.rs          # LogLevel enum (error/warn/info/debug/trace, AtomicU8)
 ├── test_support.rs       # TestCtx / TestCtxRef builders for ValidationContext
 ├── data/                 # Static databases & shared data

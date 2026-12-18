@@ -8,6 +8,7 @@ use tower_lsp_server::ls_types::*;
 
 use crate::backend::Backend;
 use crate::data::entity_lookup;
+use crate::document::DocKind;
 use crate::lsp::call_hierarchy;
 use crate::lsp::capabilities::server_capabilities;
 use crate::lsp::document_highlight_handler;
@@ -702,9 +703,10 @@ impl LanguageServer for Backend {
         let _guard = self.processing_guard();
         let uri = params.text_document.uri.as_str().to_string();
         let text = params.text_document.text;
-        self.documents.insert(uri.clone(), text.clone());
+        self.documents.insert(uri.clone(), Arc::new(text.clone()));
+        let kind = crate::document::classify_doc_kind(&uri, &self.map_config_for_uri(&uri));
 
-        if uri.ends_with(".yml") {
+        if kind == DocKind::Loc {
             // Localization files populate the loc parse cache, not the script
             // AST — the script parser would wastefully re-parse the .yml as
             // HOI4 script. Loc scanner data refreshes on save / watched-file
@@ -745,7 +747,7 @@ impl LanguageServer for Backend {
                 (std::collections::HashMap::new(), Vec::new(), None)
             });
             self.cache_loc_parse(&uri, result);
-        } else if self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri)) {
+        } else if kind == DocKind::LineData {
             // Line-data files (map/unitstacks.txt, *.csv, supply_nodes, …)
             // are NOT HOI4 scripts: the engine reads them line-by-line and
             // validation is line-based. Running them through the script
@@ -783,7 +785,7 @@ impl LanguageServer for Backend {
         let _guard = self.processing_guard();
         let uri = params.text_document.uri.as_str().to_string();
         let text = params.content_changes[0].text.clone();
-        self.documents.insert(uri.clone(), text.clone());
+        self.documents.insert(uri.clone(), Arc::new(text.clone()));
 
         // Cancel any previous in-flight parse for this document.
         // Rapid keystrokes cancel each other, preventing CPU spiking.
@@ -812,17 +814,18 @@ impl LanguageServer for Backend {
         }
 
         // Re-read the latest text (may have been updated multiple times during sleep)
-        let text = match self.documents.get(&uri) {
-            Some(t) => t.clone(),
-            None => return,
+        let Some(view) = self.doc_view(&uri) else {
+            return;
         };
+        let kind = view.kind();
+        let text = view.text().to_string();
 
         // Parse on a blocking thread (CPU-bound work, off the event loop).
         // .yml files get the loc parse cache; line-data files (map/unitstacks,
         // *.csv, …) get NO parse at all — script-parsing them is O(n²) and
         // pointless (validation is line-based); everything else the script AST.
-        let is_yml = uri.ends_with(".yml");
-        let is_line_data = self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri));
+        let is_yml = kind == DocKind::Loc;
+        let is_line_data = kind == DocKind::LineData;
         if !is_line_data {
             let path_str_owned = params
                 .text_document
@@ -926,9 +929,9 @@ impl LanguageServer for Backend {
 
         // Use the text from the save notification if available, otherwise from documents cache
         let content = if let Some(ref text) = params.text {
-            text.clone()
+            Arc::new(text.clone())
         } else if let Some(cached) = self.documents.get(&uri_str) {
-            cached.clone()
+            cached.value().clone()
         } else {
             return;
         };
@@ -952,8 +955,9 @@ impl LanguageServer for Backend {
         // .yml files populate the loc parse cache; line-data files get NO
         // parse (script-parsing unitstacks.csv-like data is O(n²)); everything
         // else the AST.
-        let is_yml = uri_str.ends_with(".yml");
-        let is_line_data = self.is_line_data_uri(&uri_str, &self.map_config_for_uri(&uri_str));
+        let kind = crate::document::classify_doc_kind(&uri_str, &self.map_config_for_uri(&uri_str));
+        let is_yml = kind == DocKind::Loc;
+        let is_line_data = kind == DocKind::LineData;
         if !is_line_data {
             let path_str_owned = uri.to_file_path().map(|p| p.to_string_lossy().to_string());
             let result = tokio::task::spawn_blocking(move || {
@@ -1173,8 +1177,8 @@ impl LanguageServer for Backend {
 
         // YAML localization files get their own line-based semantic tokens
         if uri.ends_with(".yml") {
-            return if let Some(content) = self.documents.get(&uri) {
-                Ok(Some(semantic_tokens::loc_semantic_tokens(&content)))
+            return if let Some(view) = self.doc_view(&uri) {
+                Ok(Some(semantic_tokens::loc_semantic_tokens(view.text())))
             } else {
                 Ok(None)
             };
@@ -1182,8 +1186,8 @@ impl LanguageServer for Backend {
 
         // CSV map files (definition.csv, adjacencies.csv) get positional tokens
         if uri.ends_with(".csv") {
-            return if let Some(content) = self.documents.get(&uri) {
-                Ok(semantic_tokens::csv_semantic_tokens(&content))
+            return if let Some(view) = self.doc_view(&uri) {
+                Ok(semantic_tokens::csv_semantic_tokens(view.text()))
             } else {
                 Ok(None)
             };
@@ -1213,8 +1217,8 @@ impl LanguageServer for Backend {
 
         // YAML localization files
         if uri.ends_with(".yml") {
-            return if let Some(content) = self.documents.get(&uri) {
-                let result = semantic_tokens::loc_semantic_tokens_range(&content, &range);
+            return if let Some(view) = self.doc_view(&uri) {
+                let result = semantic_tokens::loc_semantic_tokens_range(view.text(), &range);
                 Ok(Some(filter_semantic_tokens_by_range(result, &range)))
             } else {
                 Ok(None)
@@ -1223,8 +1227,8 @@ impl LanguageServer for Backend {
 
         // CSV map files
         if uri.ends_with(".csv") {
-            return if let Some(content) = self.documents.get(&uri) {
-                match semantic_tokens::csv_semantic_tokens_range(&content, &range) {
+            return if let Some(view) = self.doc_view(&uri) {
+                match semantic_tokens::csv_semantic_tokens_range(view.text(), &range) {
                     Some(result) => Ok(Some(filter_semantic_tokens_by_range(result, &range))),
                     None => Ok(None),
                 }
@@ -1262,19 +1266,22 @@ impl LanguageServer for Backend {
             if !self.config.inlay_hint_translation_reference() {
                 return Ok(None);
             }
-            let Some(content) = self.documents.get(&uri) else {
+            let Some(view) = self.doc_view(&uri) else {
                 return Ok(None);
             };
             let color_map = crate::utils::loc_preview::build_color_map(&self.scanner_data);
             let hints = crate::lsp::inlay_hint_handler::translation_reference_hints(
-                content.as_str(),
+                view.text(),
                 &self.scanner_data.localization,
                 Some(&color_map),
                 &params.range,
             );
             return Ok((!hints.is_empty()).then_some(hints));
         }
-        if self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri)) {
+        let Some(view) = self.doc_view(&uri) else {
+            return Ok(None);
+        };
+        if view.kind() == DocKind::LineData {
             return Ok(None);
         }
         let Some((script, _)) = self.get_or_parse_ast(&uri).await else {
@@ -1334,16 +1341,14 @@ impl LanguageServer for Backend {
     async fn folding_range(&self, params: FoldingRangeParams) -> Result<Option<Vec<FoldingRange>>> {
         let _guard = self.processing_guard();
         let uri = params.text_document.uri.to_string();
-        let Some(content) = self.documents.get(&uri) else {
+        let Some(view) = self.doc_view(&uri) else {
             return Ok(None);
         };
-        let text = content.as_str();
-        let ranges = if uri.ends_with(".yml") {
-            folding_range_handler::loc_folding_ranges(text)
-        } else if self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri)) {
-            folding_range_handler::line_folding_ranges(text)
-        } else {
-            folding_range_handler::script_folding_ranges(text)
+        let text = view.text();
+        let ranges = match view.kind() {
+            DocKind::Loc => folding_range_handler::loc_folding_ranges(text),
+            DocKind::LineData => folding_range_handler::line_folding_ranges(text),
+            DocKind::Script => folding_range_handler::script_folding_ranges(text),
         };
         Ok(Some(ranges))
     }
@@ -1361,27 +1366,24 @@ impl LanguageServer for Backend {
         let _guard = self.processing_guard();
         let uri = params.text_document.uri.to_string();
         let positions = params.positions;
-        if uri.ends_with(".yml") {
-            let Some(content) = self.documents.get(&uri) else {
-                return Ok(None);
-            };
-            let ranges =
-                selection_range_handler::loc_selection_ranges(content.as_str(), &positions);
-            return Ok(Some(ranges));
-        }
-        if self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri)) {
-            let Some(content) = self.documents.get(&uri) else {
-                return Ok(None);
-            };
-            let ranges =
-                selection_range_handler::line_selection_ranges(content.as_str(), &positions);
-            return Ok(Some(ranges));
-        }
-        match self.get_or_parse_ast(&uri).await {
-            Some((script, _)) => Ok(Some(selection_range_handler::script_selection_ranges(
-                &script, &positions,
+        let Some(view) = self.doc_view(&uri) else {
+            return Ok(None);
+        };
+        match view.kind() {
+            DocKind::Loc => Ok(Some(selection_range_handler::loc_selection_ranges(
+                view.text(),
+                &positions,
             ))),
-            None => Ok(None),
+            DocKind::LineData => Ok(Some(selection_range_handler::line_selection_ranges(
+                view.text(),
+                &positions,
+            ))),
+            DocKind::Script => match self.get_or_parse_ast(&uri).await {
+                Some((script, _)) => Ok(Some(selection_range_handler::script_selection_ranges(
+                    &script, &positions,
+                ))),
+                None => Ok(None),
+            },
         }
     }
 
@@ -1618,26 +1620,24 @@ impl LanguageServer for Backend {
         let position_params = params.text_document_position_params;
         let uri = position_params.text_document.uri.to_string();
         let position = position_params.position;
-        if uri.ends_with(".yml") {
-            let Some(content) = self.documents.get(&uri) else {
-                return Ok(None);
-            };
-            let highlights = document_highlight_handler::loc_highlights(content.as_str(), position);
-            return Ok(highlights);
-        }
-        if self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri)) {
-            let Some(content) = self.documents.get(&uri) else {
-                return Ok(None);
-            };
-            let highlights =
-                document_highlight_handler::line_highlights(content.as_str(), position);
-            return Ok(highlights);
-        }
-        match self.get_or_parse_ast(&uri).await {
-            Some((script, _)) => Ok(document_highlight_handler::script_highlights(
-                &script, position,
+        let Some(view) = self.doc_view(&uri) else {
+            return Ok(None);
+        };
+        match view.kind() {
+            DocKind::Loc => Ok(document_highlight_handler::loc_highlights(
+                view.text(),
+                position,
             )),
-            None => Ok(None),
+            DocKind::LineData => Ok(document_highlight_handler::line_highlights(
+                view.text(),
+                position,
+            )),
+            DocKind::Script => match self.get_or_parse_ast(&uri).await {
+                Some((script, _)) => Ok(document_highlight_handler::script_highlights(
+                    &script, position,
+                )),
+                None => Ok(None),
+            },
         }
     }
 
@@ -1648,7 +1648,10 @@ impl LanguageServer for Backend {
     async fn document_link(&self, params: DocumentLinkParams) -> Result<Option<Vec<DocumentLink>>> {
         let _guard = self.processing_guard();
         let uri = params.text_document.uri.to_string();
-        if self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri)) {
+        let Some(view) = self.doc_view(&uri) else {
+            return Ok(None);
+        };
+        if view.kind() == DocKind::LineData {
             return Ok(None);
         }
         let roots: Vec<std::path::PathBuf> = self.workspace_roots.load().as_ref().clone();
@@ -1657,17 +1660,14 @@ impl LanguageServer for Backend {
             .ok()
             .and_then(|parsed| parsed.to_file_path().map(|p| p.into_owned()))
             .map(|p| p.canonicalize().unwrap_or(p));
-        if uri.ends_with(".yml") {
-            let Some(content) = self.documents.get(&uri) else {
-                return Ok(None);
-            };
+        if view.kind() == DocKind::Loc {
             let index = document_link_handler::LinkIndex {
                 localization: &self.scanner_data.localization,
                 sprites: &self.scanner_data.sprites,
                 roots: &roots,
                 current_path: current_path.as_deref(),
             };
-            let links = document_link_handler::loc_links(content.as_str(), &index);
+            let links = document_link_handler::loc_links(view.text(), &index);
             return Ok(links);
         }
         match self.get_or_parse_ast(&uri).await {
@@ -1692,7 +1692,10 @@ impl LanguageServer for Backend {
         let position_params = params.text_document_position_params;
         let uri = position_params.text_document.uri.to_string();
         let position = position_params.position;
-        if uri.ends_with(".yml") || self.is_line_data_uri(&uri, &self.map_config_for_uri(&uri)) {
+        let Some(view) = self.doc_view(&uri) else {
+            return Ok(None);
+        };
+        if view.kind() != DocKind::Script {
             return Ok(None);
         }
         let Some((script, _)) = self.get_or_parse_ast(&uri).await else {
@@ -1791,12 +1794,12 @@ impl LanguageServer for Backend {
         // Pass the open document's content so the UTF-16 → byte position
         // conversion matches what the client is showing (disk fallback inside
         // for unopened files).
-        let content = self.documents.get(uri).map(|c| c.clone());
+        let content = self.documents.get(uri).map(|c| c.value().clone());
         let item = call_hierarchy::prepare_call_hierarchy(
             uri,
             position,
             &self.scanner_data,
-            content.as_deref(),
+            content.as_ref().map(|c| c.as_str()),
         )
         .await;
 

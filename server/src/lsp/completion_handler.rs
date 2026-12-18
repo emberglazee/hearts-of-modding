@@ -14,7 +14,8 @@ impl Backend {
 
         // Handle localization files
         if uri.ends_with(".yml") {
-            if let Some(content) = self.documents.get(&uri) {
+            if let Some(view) = self.doc_view(&uri) {
+                let content = view.text();
                 let lines: Vec<&str> = content.lines().collect();
                 if let Some(line) = lines.get(position.line as usize) {
                     let byte_offset =
@@ -66,7 +67,8 @@ impl Backend {
         {
             let map_config = self.map_config_for_uri(&uri);
             if uri.ends_with(&map_config.adjacencies) {
-                if let Some(content) = self.documents.get(&uri) {
+                if let Some(view) = self.doc_view(&uri) {
+                    let content = view.text();
                     if let Some(line) = content.lines().nth(position.line as usize) {
                         let parts: Vec<&str> = line.split(';').collect();
                         let mut current_col = 0;
@@ -411,7 +413,8 @@ impl Backend {
             // `array = faction`, `array=faction`, `ARRAY = `, and
             // `my_block = { array = ` is handled via the enclosing chain
             // already (the value side of the `array` assignment).
-            if let Some(content) = self.documents.get(&uri) {
+            if let Some(view) = self.doc_view(&uri) {
+                let content = view.text();
                 let lines: Vec<&str> = content.lines().collect();
                 if let Some(line) = lines.get(position.line as usize) {
                     let byte_offset =
@@ -1073,9 +1076,10 @@ impl Backend {
         uri: &str,
         position: Position,
     ) -> Result<Option<CompletionResponse>> {
-        let Some(content) = self.documents.get(uri) else {
+        let Some(view) = self.doc_view(uri) else {
             return Ok(None);
         };
+        let content = view.text();
         let Some(line) = content.lines().nth(position.line as usize) else {
             return Ok(None);
         };

@@ -45,7 +45,7 @@ pub async fn rename_symbol(
     position: LspPosition,
     new_name: &str,
     data: &crate::ScannerData,
-    documents: &dashmap::DashMap<String, String>,
+    documents: &dashmap::DashMap<String, Arc<String>>,
     document_asts: &dashmap::DashMap<
         String,
         (
@@ -60,9 +60,9 @@ pub async fn rename_symbol(
     let path_str = path.to_string_lossy();
 
     // Find what symbol we're renaming
-    let content = match documents.get(uri).map(|s| s.clone()) {
+    let content: Option<Arc<String>> = match documents.get(uri).map(|s| s.value().clone()) {
         Some(c) => Some(c),
-        None => std::fs::read_to_string(&path).ok(),
+        None => std::fs::read_to_string(&path).ok().map(Arc::new),
     };
     let symbol = match content.as_deref() {
         Some(c) => find_symbol_at_position(&path_str, &position, data, c).await?,
@@ -1026,7 +1026,7 @@ fn collect_color_code_edits(content: &str, old_name: &str, new_name: &str) -> Ve
 fn find_color_code_references(
     old_name: &str,
     new_name: &str,
-    documents: &dashmap::DashMap<String, String>,
+    documents: &dashmap::DashMap<String, Arc<String>>,
     workspace_files: &DashSet<InternedStr>,
     changes: &mut HashMap<Uri, Vec<TextEdit>>,
 ) {
