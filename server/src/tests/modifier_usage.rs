@@ -229,6 +229,50 @@ fn state_dynamic_modifier_supply_factor_is_clean() {
 }
 
 #[test]
+fn collect_supply_factor_ranges_matches_rule_contexts() {
+    let idea = idea_with_modifier("modifier = {\n\t\t\t\tsupply_factor = -0.1\n\t\t\t}");
+    let (script, _) = crate::parser::parser::parse_script(&idea);
+    let ranges = crate::rules::modifier_usage::collect_supply_factor_ranges(
+        IDEA_URI,
+        &script.entries,
+        &script.source,
+    );
+    assert_eq!(ranges.len(), 1);
+    assert_eq!(ranges[0].start_line, 4);
+
+    // A legal state-scope usage in the same text shape must not be collected.
+    let dyn_mod = "sov_defend_moscow = {\n\tsupply_factor = 0.15\n}";
+    let (script, _) = crate::parser::parser::parse_script(dyn_mod);
+    let ranges = crate::rules::modifier_usage::collect_supply_factor_ranges(
+        DYNAMIC_MODIFIER_URI,
+        &script.entries,
+        &script.source,
+    );
+    assert!(ranges.is_empty());
+}
+
+#[test]
+fn collect_supply_factor_ranges_covers_decisions_and_traits() {
+    let decision = "test_category = {\n\ttest_decision = {\n\t\tmodifier = {\n\t\t\tsupply_factor = 0.4\n\t\t}\n\t}\n}";
+    let (script, _) = crate::parser::parser::parse_script(decision);
+    let ranges = crate::rules::modifier_usage::collect_supply_factor_ranges(
+        DECISION_URI,
+        &script.entries,
+        &script.source,
+    );
+    assert_eq!(ranges.len(), 1);
+
+    let trait_txt = "leader_traits = {\n\ttest_trait = {\n\t\thidden_modifier = {\n\t\t\tsupply_factor = 0.1\n\t\t}\n\t}\n}";
+    let (script, _) = crate::parser::parser::parse_script(trait_txt);
+    let ranges = crate::rules::modifier_usage::collect_supply_factor_ranges(
+        TRAIT_URI,
+        &script.entries,
+        &script.source,
+    );
+    assert_eq!(ranges.len(), 1);
+}
+
+#[test]
 fn unit_leader_trait_supply_factor_is_clean() {
     // Unit-leader traits are deliberately outside this rule: their bag
     // resolves on the leader/unit, not the country.

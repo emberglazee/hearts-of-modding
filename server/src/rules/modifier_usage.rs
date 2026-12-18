@@ -133,6 +133,62 @@ fn country_modifier_source(uri: &str, blocks: &[String]) -> Option<&'static str>
     None
 }
 
+/// Collect the key ranges of every country-modifier `supply_factor`
+/// assignment the HOM3033 rule flags in `script` — the file-level quick fix
+/// mirrors the visitor's block-path logic so it never rewrites a legal
+/// state-scope usage.
+pub(crate) fn collect_supply_factor_ranges(
+    uri: &str,
+    entries: &[ast::Entry],
+    source: &str,
+) -> Vec<ast::Range> {
+    fn walk(
+        uri: &str,
+        entries: &[ast::Entry],
+        source: &str,
+        blocks: &mut Vec<String>,
+        out: &mut Vec<ast::Range>,
+    ) {
+        for entry in entries {
+            match entry {
+                ast::Entry::Assignment(ass) => {
+                    let key = ass.key_text(source);
+                    let key_lower = key.to_ascii_lowercase();
+                    if MISUSED_COUNTRY_MODIFIERS
+                        .iter()
+                        .any(|rule| rule.key == key_lower)
+                        && country_modifier_source(uri, blocks).is_some()
+                    {
+                        out.push(ass.key_range.clone());
+                    }
+                    if is_block_value(&ass.value.value) {
+                        blocks.push(key_lower);
+                        if let ast::Value::Block(inner) | ast::Value::TaggedBlock(_, inner, _) =
+                            &ass.value.value
+                        {
+                            walk(uri, inner, source, blocks, out);
+                        }
+                        blocks.pop();
+                    }
+                }
+                ast::Entry::Value(val) => {
+                    if let ast::Value::Block(inner) | ast::Value::TaggedBlock(_, inner, _) =
+                        &val.value
+                    {
+                        walk(uri, inner, source, blocks, out);
+                    }
+                }
+                ast::Entry::Comment(..) => {}
+            }
+        }
+    }
+
+    let mut blocks = Vec::new();
+    let mut out = Vec::new();
+    walk(uri, entries, source, &mut blocks, &mut out);
+    out
+}
+
 impl AstVisitor for ModifierUsageVisitor {
     fn enter_assignment(
         &mut self,

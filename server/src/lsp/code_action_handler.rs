@@ -1,5 +1,6 @@
 use crate::Backend;
 use crate::parser::loc_parser;
+use crate::utils::line_index::LineIndex;
 use crate::utils::lsp_convert::RangeMapper;
 use std::collections::HashMap;
 use tower_lsp_server::jsonrpc::Result;
@@ -18,6 +19,7 @@ impl Backend {
         let mut has_brace_space_diagnostic = false;
         let mut has_unnecessary_version_diagnostic = false;
         let mut has_unescaped_quote_diagnostic = false;
+        let mut has_incorrect_modifier_diagnostic = false;
 
         let mut has_eof_newline_diagnostic = false;
         let mut has_path_separator_diagnostic = false;
@@ -383,6 +385,33 @@ impl Backend {
                             is_preferred: Some(true),
                             ..Default::default()
                         }));
+                    } else if code
+                        == crate::validation::advanced_validation::INCORRECT_MODIFIER_USAGE
+                    {
+                        has_incorrect_modifier_diagnostic = true;
+                        if let Some(content) =
+                            self.documents.get(&params.text_document.uri.to_string())
+                        {
+                            if let Some(edit) =
+                                Self::supply_factor_quickfix(&content, diagnostic.range)
+                            {
+                                let title = format!("Replace with '{}'", edit.new_text);
+                                let mut changes = HashMap::new();
+                                changes.insert(params.text_document.uri.clone(), vec![edit]);
+
+                                actions.push(CodeActionOrCommand::CodeAction(CodeAction {
+                                    title,
+                                    kind: Some(CodeActionKind::QUICKFIX),
+                                    edit: Some(WorkspaceEdit {
+                                        changes: Some(changes),
+                                        ..Default::default()
+                                    }),
+                                    diagnostics: Some(vec![diagnostic.clone()]),
+                                    is_preferred: Some(true),
+                                    ..Default::default()
+                                }));
+                            }
+                        }
                     } else if code == "unnecessary_version" {
                         has_unnecessary_version_diagnostic = true;
                         let mut changes = HashMap::new();
@@ -532,6 +561,44 @@ impl Backend {
         // between a did_change update and the debounced AST re-parse.
         let fresh_uri = params.text_document.uri.as_str().to_owned();
         let fresh_ast = self.get_or_parse_ast(&fresh_uri).await;
+
+        // Add "Replace all" for HOM3033 if any such diagnostic is present
+        if has_incorrect_modifier_diagnostic {
+            if let Some((ref script, _)) = fresh_ast {
+                let mapper = RangeMapper::new(&script.source);
+                let edits: Vec<TextEdit> =
+                    crate::rules::modifier_usage::collect_supply_factor_ranges(
+                        &fresh_uri,
+                        &script.entries,
+                        &script.source,
+                    )
+                    .into_iter()
+                    .filter_map(|range| {
+                        Self::supply_factor_quickfix(&script.source, mapper.range(&range))
+                    })
+                    .collect();
+
+                // Skip the file-wide action when the only occurrence is the
+                // one the single quick fix already covers.
+                if edits.len() > 1 {
+                    let mut changes = HashMap::new();
+                    changes.insert(params.text_document.uri.clone(), edits);
+
+                    actions.push(CodeActionOrCommand::CodeAction(CodeAction {
+                        title:
+                            "Replace all supply_factor with supply_consumption_factor in this file"
+                                .to_string(),
+                        kind: Some(CodeActionKind::QUICKFIX),
+                        edit: Some(WorkspaceEdit {
+                            changes: Some(changes),
+                            ..Default::default()
+                        }),
+                        is_preferred: Some(false),
+                        ..Default::default()
+                    }));
+                }
+            }
+        }
 
         // Add "Fix all" if any casing diagnostic is present
         if has_casing_diagnostic {
@@ -1084,6 +1151,92 @@ impl Backend {
         }
     }
 
+    /// Build the HOM3033 quick fix for the `supply_factor` key at `range`:
+    /// rename the key to `supply_consumption_factor` and negate the numeric
+    /// value, preserving the original whitespace and anything after the value.
+    ///
+    /// Returns `None` when the line no longer holds a simple
+    /// `supply_factor = <number>` assignment (e.g. the document changed
+    /// between the diagnostic publish and the code-action request, or the
+    /// value is not a bare number).
+    pub(crate) fn supply_factor_quickfix(content: &str, range: Range) -> Option<TextEdit> {
+        let line = content.lines().nth(range.start.line as usize)?;
+        let index = LineIndex::new(line);
+        let key_start = index.utf16_to_byte(range.start.character as usize);
+        let key_end = index.utf16_to_byte(range.end.character as usize);
+        if key_start >= key_end || key_end > line.len() {
+            return None;
+        }
+        if !line[key_start..key_end].eq_ignore_ascii_case("supply_factor") {
+            return None;
+        }
+
+        let rest = &line[key_end..];
+        let bytes = rest.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] != b'=' {
+            return None;
+        }
+        i += 1;
+        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
+            i += 1;
+        }
+        let num_start = i;
+        let mut j = i;
+        if j < bytes.len() && matches!(bytes[j], b'-' | b'+') {
+            j += 1;
+        }
+        let digits_start = j;
+        while j < bytes.len() && bytes[j].is_ascii_digit() {
+            j += 1;
+        }
+        if j < bytes.len() && bytes[j] == b'.' {
+            j += 1;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+        }
+        if j == digits_start {
+            return None;
+        }
+        let value = &rest[num_start..j];
+        let negated = Self::negate_numeric_text(value)?;
+
+        let middle = &line[key_end..key_end + num_start];
+        let value_end_byte = key_end + j;
+        Some(TextEdit {
+            range: Range {
+                start: range.start,
+                end: Position {
+                    line: range.start.line,
+                    character: index.byte_to_utf16(value_end_byte),
+                },
+            },
+            new_text: format!("supply_consumption_factor{middle}{negated}"),
+        })
+    }
+
+    /// Flip the sign of a bare decimal number; a zero value keeps no sign.
+    fn negate_numeric_text(value: &str) -> Option<String> {
+        let (negative, digits) = match value.as_bytes().first() {
+            Some(b'-') => (true, &value[1..]),
+            Some(b'+') => (false, &value[1..]),
+            _ => (false, value),
+        };
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+            return None;
+        }
+        let is_zero = digits.bytes().all(|b| b == b'0' || b == b'.');
+        if is_zero || negative {
+            Some(digits.to_string())
+        } else {
+            Some(format!("-{digits}"))
+        }
+    }
+
     /// Fold styling `TextEdit`s into a set VS Code will actually apply.
     ///
     /// `WorkspaceEdit.changes` must not contain overlapping ranges — VS Code
@@ -1292,6 +1445,106 @@ mod tests {
         let be = ok.rfind('}').unwrap();
         assert!(be > bs);
         assert_eq!(&ok[bs + 1..be], " a = 1 ");
+    }
+
+    fn lsp_range_of(line: &str, needle: &str) -> Range {
+        let start = line.find(needle).expect("needle in line");
+        let idx = LineIndex::new(line);
+        Range {
+            start: Position {
+                line: 0,
+                character: idx.byte_to_utf16(start),
+            },
+            end: Position {
+                line: 0,
+                character: idx.byte_to_utf16(start + needle.len()),
+            },
+        }
+    }
+
+    fn apply_single_line(line: &str, edit: &TextEdit) -> String {
+        let idx = LineIndex::new(line);
+        let start = idx.utf16_to_byte(edit.range.start.character as usize);
+        let end = idx.utf16_to_byte(edit.range.end.character as usize);
+        format!("{}{}{}", &line[..start], edit.new_text, &line[end..])
+    }
+
+    #[test]
+    fn test_supply_factor_quickfix_negates_and_renames() {
+        let line = "\t\t\tsupply_factor = -0.3";
+        let edit = Backend::supply_factor_quickfix(line, lsp_range_of(line, "supply_factor"))
+            .expect("quick fix");
+        assert_eq!(edit.new_text, "supply_consumption_factor = 0.3");
+        assert_eq!(
+            apply_single_line(line, &edit),
+            "\t\t\tsupply_consumption_factor = 0.3"
+        );
+    }
+
+    #[test]
+    fn test_supply_factor_quickfix_negative_from_positive() {
+        let line = "\tsupply_factor = 0.4";
+        let edit = Backend::supply_factor_quickfix(line, lsp_range_of(line, "supply_factor"))
+            .expect("quick fix");
+        assert_eq!(edit.new_text, "supply_consumption_factor = -0.4");
+        assert_eq!(
+            apply_single_line(line, &edit),
+            "\tsupply_consumption_factor = -0.4"
+        );
+    }
+
+    #[test]
+    fn test_supply_factor_quickfix_preserves_inline_tail() {
+        let line = "\tmodifier = { supply_factor = -0.15 } # keep me";
+        let edit = Backend::supply_factor_quickfix(line, lsp_range_of(line, "supply_factor"))
+            .expect("quick fix");
+        assert_eq!(
+            apply_single_line(line, &edit),
+            "\tmodifier = { supply_consumption_factor = 0.15 } # keep me"
+        );
+    }
+
+    #[test]
+    fn test_supply_factor_quickfix_without_spaces_and_uppercase_key() {
+        let line = "\tSUPPLY_FACTOR=-0.25";
+        let edit = Backend::supply_factor_quickfix(line, lsp_range_of(line, "SUPPLY_FACTOR"))
+            .expect("quick fix");
+        assert_eq!(
+            apply_single_line(line, &edit),
+            "\tsupply_consumption_factor=0.25"
+        );
+    }
+
+    #[test]
+    fn test_supply_factor_quickfix_zero_keeps_no_sign() {
+        for (line, expected) in [
+            ("supply_factor = -0", "supply_consumption_factor = 0"),
+            ("supply_factor = 0.0", "supply_consumption_factor = 0.0"),
+            ("supply_factor = +0.05", "supply_consumption_factor = -0.05"),
+        ] {
+            let edit = Backend::supply_factor_quickfix(line, lsp_range_of(line, "supply_factor"))
+                .expect("quick fix");
+            assert_eq!(apply_single_line(line, &edit), expected);
+        }
+    }
+
+    #[test]
+    fn test_supply_factor_quickfix_rejects_non_numeric_or_stale_range() {
+        for line in [
+            "supply_factor = some_var",
+            "supply_factor = { foo = 1 }",
+            "supply_factor = ",
+        ] {
+            assert!(
+                Backend::supply_factor_quickfix(line, lsp_range_of(line, "supply_factor"))
+                    .is_none(),
+                "expected no fix for {line:?}"
+            );
+        }
+
+        let line = "supply_factor = -0.3";
+        let other = lsp_range_of(line, "supply");
+        assert!(Backend::supply_factor_quickfix(line, other).is_none());
     }
 }
 
