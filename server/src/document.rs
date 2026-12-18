@@ -9,9 +9,13 @@
 
 use std::sync::{Arc, OnceLock};
 
+use dashmap::DashMap;
+use tokio_util::sync::CancellationToken;
 use tower_lsp_server::ls_types::Range as LspRange;
 
 use crate::parser::ast;
+use crate::parser::loc_parser::{LocParseOutcome, parse_loc_file};
+use crate::parser::parser;
 use crate::utils::line_index::LineIndex;
 use crate::utils::lsp_convert::RangeMapper;
 use crate::utils::map_config::MapConfig;
@@ -192,6 +196,137 @@ impl crate::backend::Backend {
     }
 }
 
+/// Cached script parse for one URI: the AST plus its parser errors.
+pub(crate) type CachedAst = (Arc<ast::Script>, Vec<(String, ast::Range)>);
+
+/// Shared per-URI document state: live buffers, AST cache, localization
+/// parse cache and in-flight parse cancellation tokens.
+///
+/// `Backend` and the cheap-clone `ValidationCtx` both hold an
+/// `Arc<DocumentStore>` and `Deref` to it, so `self.documents`,
+/// `self.ensure_ast_cached`, `self.get_or_parse_ast` and friends keep their
+/// call shapes. The cache policy used to exist twice (once on each type); it
+/// lives here once.
+pub(crate) struct DocumentStore {
+    /// Open-document buffers: URI → live text (`Arc` so snapshots are cheap).
+    pub(crate) documents: DashMap<String, Arc<String>>,
+    /// Script parse cache; evicted on `did_close`.
+    pub(crate) document_asts: DashMap<String, CachedAst>,
+    /// `.yml` loc parse cache; evicted on `did_close`.
+    pub(crate) document_locs: DashMap<String, Arc<LocParseOutcome>>,
+    /// Cancellation tokens for debounced `did_change` parses.
+    pub(crate) document_cancellation_tokens: DashMap<String, CancellationToken>,
+}
+
+impl DocumentStore {
+    pub(crate) fn new() -> Self {
+        Self {
+            documents: DashMap::new(),
+            document_asts: DashMap::new(),
+            document_locs: DashMap::new(),
+            document_cancellation_tokens: DashMap::new(),
+        }
+    }
+
+    /// Parse and cache the AST for `uri`. Returns `(Arc<Script>, parse_errors)`.
+    pub(crate) fn cache_ast(&self, uri: &str, content: &str) -> CachedAst {
+        let (script, errors) = parser::parse_script(content);
+        let script = Arc::new(script);
+        self.document_asts
+            .insert(uri.to_string(), (script.clone(), errors.clone()));
+        (script, errors)
+    }
+
+    /// Get cached AST for `uri`, or parse+cache from the live document text.
+    pub(crate) fn ensure_ast_cached(&self, uri: &str) -> Option<CachedAst> {
+        if let Some(cached) = self.document_asts.get(uri) {
+            return Some((cached.0.clone(), cached.1.clone()));
+        }
+        self.documents
+            .get(uri)
+            .map(|content| self.cache_ast(uri, &content))
+    }
+
+    /// Get an AST that is guaranteed to match the current document content.
+    ///
+    /// If the cached AST is stale (document was edited after the last parse),
+    /// re-parses immediately on a blocking thread and updates the cache.
+    /// This prevents semantic token highlighting from lagging behind the editor
+    /// during the `did_change` debounce window (where `documents` has been
+    /// updated but `document_asts` hasn't been re-parsed yet).
+    pub(crate) async fn get_or_parse_ast(&self, uri: &str) -> Option<CachedAst> {
+        // Fast path: check if cached AST is fresh by comparing source text
+        // with current document content (BOM-stripped, since the parser strips it).
+        if let Some(cached) = self.document_asts.get(uri) {
+            let is_fresh = self.documents.get(uri).is_some_and(|content| {
+                let content_clean = content.strip_prefix('\u{feff}').unwrap_or(&content);
+                &*cached.0.source == content_clean
+            });
+            if is_fresh {
+                return Some((cached.0.clone(), cached.1.clone()));
+            }
+        }
+
+        // Stale or no cache — re-parse from current document content.
+        let content = self.documents.get(uri)?.value().clone();
+        let (script, errors) = tokio::task::spawn_blocking(move || parser::parse_script(&content))
+            .await
+            .ok()?;
+        let script = Arc::new(script);
+        let result = (script.clone(), errors.clone());
+        self.document_asts.insert(uri.to_string(), (script, errors));
+        Some(result)
+    }
+
+    /// Cache a freshly-parsed loc outcome under `uri` (did_open/did_change/
+    /// did_save call this after parsing on a blocking thread).
+    pub(crate) fn cache_loc_parse(&self, uri: &str, outcome: LocParseOutcome) {
+        self.document_locs
+            .insert(uri.to_string(), Arc::new(outcome));
+    }
+
+    /// Get the cached loc parse for `uri`, or parse fresh. Mirrors
+    /// `ensure_ast_cached`'s contract: only OPEN documents are cached —
+    /// unopened workspace-scan files parse fresh without caching, since no
+    /// `did_close` ever evicts them.
+    pub(crate) fn ensure_loc_cached(
+        &self,
+        uri: &str,
+        content: &str,
+        path: &str,
+    ) -> Arc<LocParseOutcome> {
+        if let Some(cached) = self.document_locs.get(uri) {
+            return cached.clone();
+        }
+        if !self.documents.contains_key(uri) {
+            return Arc::new(parse_loc_file(content, path));
+        }
+        let outcome = Arc::new(parse_loc_file(content, path));
+        self.document_locs.insert(uri.to_string(), outcome.clone());
+        outcome
+    }
+
+    /// Start a debounced `did_change` parse for `uri`: cancel the previous
+    /// in-flight token and install a fresh one. Returns the fresh token.
+    pub(crate) fn begin_debounced_parse(&self, uri: &str) -> CancellationToken {
+        if let Some(token) = self.document_cancellation_tokens.get(uri) {
+            token.cancel();
+        }
+        let token = CancellationToken::new();
+        self.document_cancellation_tokens
+            .insert(uri.to_string(), token.clone());
+        token
+    }
+
+    /// Cancel and drop any in-flight parse token for `uri` (`did_close`).
+    pub(crate) fn cancel_parse(&self, uri: &str) {
+        if let Some(token) = self.document_cancellation_tokens.get(uri) {
+            token.cancel();
+        }
+        self.document_cancellation_tokens.remove(uri);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,6 +416,27 @@ mod tests {
         assert_eq!(snap.kind(), DocKind::Script);
         assert_eq!(snap.uri(), "file:///mod/common/ideas/x.txt");
         assert_eq!(snap.text(), text);
+    }
+
+    #[test]
+    fn document_store_caches_ast_and_manages_parse_tokens() {
+        let store = DocumentStore::new();
+        let uri = "test:///a.txt";
+        store
+            .documents
+            .insert(uri.to_string(), Arc::new("name = \"x\"\n".to_string()));
+        let first = store.ensure_ast_cached(uri).expect("ast");
+        assert_eq!(first.1.len(), 0);
+        let second = store.ensure_ast_cached(uri).expect("ast");
+        assert!(Arc::ptr_eq(&first.0, &second.0));
+
+        let t1 = store.begin_debounced_parse(uri);
+        let t2 = store.begin_debounced_parse(uri);
+        assert!(t1.is_cancelled());
+        assert!(!t2.is_cancelled());
+        store.cancel_parse(uri);
+        assert!(t2.is_cancelled());
+        assert!(store.document_cancellation_tokens.get(uri).is_none());
     }
 
     #[test]

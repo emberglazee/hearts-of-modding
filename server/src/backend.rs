@@ -6,7 +6,6 @@ use arc_swap::ArcSwap;
 use rustc_hash::FxHashMap;
 
 use dashmap::{DashMap, DashSet};
-use tokio_util::sync::CancellationToken;
 use tower_lsp_server::Client;
 use tower_lsp_server::ls_types::*;
 
@@ -157,16 +156,10 @@ pub(crate) fn relative_to_root(path_str: &str, root_str: &str) -> Option<String>
 
 pub(crate) struct Backend {
     pub(crate) client: Client,
-    pub(crate) documents: Arc<DashMap<String, Arc<String>>>,
-    pub(crate) document_asts: Arc<DashMap<String, (Arc<ast::Script>, Vec<(String, ast::Range)>)>>,
-    /// Cached `.yml` loc parse results, mirroring `document_asts` — hover and
-    /// validation share ONE parse instead of re-parsing the whole loc file per
-    /// request. Populated in did_open/did_change/did_save; evicted in
-    /// did_close. Only OPEN documents are cached (unopened workspace-scan
-    /// files parse fresh — no did_close ever evicts them, so caching them
-    /// would leak RAM).
-    pub(crate) document_locs: Arc<DashMap<String, Arc<crate::parser::loc_parser::LocParseOutcome>>>,
-    pub(crate) document_cancellation_tokens: DashMap<String, CancellationToken>,
+    /// Shared per-URI document state (buffers, AST/loc caches, parse cancel
+    /// tokens). `Backend` derefs to it, so `self.documents`,
+    /// `self.ensure_ast_cached`, `self.get_or_parse_ast` keep their call shapes.
+    pub(crate) doc_store: Arc<crate::document::DocumentStore>,
     pub(crate) scanner_data: Arc<ScannerData>,
     pub(crate) config: Arc<Config>,
     pub(crate) system_info: Mutex<Option<sysinfo::System>>,
@@ -250,10 +243,7 @@ impl Backend {
             .expect("rayon scan pool");
         Backend {
             client,
-            documents: Arc::new(DashMap::new()),
-            document_asts: Arc::new(DashMap::new()),
-            document_cancellation_tokens: DashMap::new(),
-            document_locs: Arc::new(DashMap::new()),
+            doc_store: Arc::new(crate::document::DocumentStore::new()),
             scanner_data: Arc::new(ScannerData::new()),
             config: Arc::new(Config::new()),
             // `System::new()` became fallible in sysinfo 0.40. A failure here
@@ -275,6 +265,14 @@ impl Backend {
     }
 }
 
+impl std::ops::Deref for Backend {
+    type Target = crate::document::DocumentStore;
+
+    fn deref(&self) -> &crate::document::DocumentStore {
+        self.doc_store.as_ref()
+    }
+}
+
 /// Cheap-clone handle for CPU-bound validation work.
 ///
 /// Clones of this struct can be sent to thread pools (`spawn_blocking`, Rayon)
@@ -286,11 +284,17 @@ impl Backend {
 /// validation tasks only need `&ValidationCtx` — no `&mut` required.
 pub(crate) struct ValidationCtx {
     pub(crate) scanner_data: Arc<ScannerData>,
-    pub(crate) documents: Arc<DashMap<String, Arc<String>>>,
-    pub(crate) document_asts: Arc<DashMap<String, (Arc<ast::Script>, Vec<(String, ast::Range)>)>>,
-    pub(crate) document_locs: Arc<DashMap<String, Arc<crate::parser::loc_parser::LocParseOutcome>>>,
+    pub(crate) doc_store: Arc<crate::document::DocumentStore>,
     pub(crate) config: Arc<Config>,
     pub(crate) workspace_roots: ArcSwap<Vec<std::path::PathBuf>>,
+}
+
+impl std::ops::Deref for ValidationCtx {
+    type Target = crate::document::DocumentStore;
+
+    fn deref(&self) -> &crate::document::DocumentStore {
+        self.doc_store.as_ref()
+    }
 }
 
 impl Backend {
@@ -364,98 +368,6 @@ impl Backend {
 
     pub(crate) fn make_file_link(&self, path: &str) -> String {
         self.location_link(path, None)
-    }
-
-    /// Parse and cache the AST for a URI. Returns (Arc<Script>, parse_errors).
-    pub(crate) fn cache_ast(
-        &self,
-        uri: &str,
-        content: &str,
-    ) -> (Arc<ast::Script>, Vec<(String, ast::Range)>) {
-        let (script, errors) = parser::parse_script(content);
-        let script = Arc::new(script);
-        self.document_asts
-            .insert(uri.to_string(), (script.clone(), errors.clone()));
-        (script, errors)
-    }
-
-    /// Get cached AST for a URI, or parse+cache from document text if missing.
-    pub(crate) fn ensure_ast_cached(
-        &self,
-        uri: &str,
-    ) -> Option<(Arc<ast::Script>, Vec<(String, ast::Range)>)> {
-        if let Some(cached) = self.document_asts.get(uri) {
-            return Some((cached.0.clone(), cached.1.clone()));
-        }
-        self.documents
-            .get(uri)
-            .map(|content| self.cache_ast(uri, &content))
-    }
-
-    /// Cache a freshly-parsed loc outcome under `uri` (did_open/did_change/
-    /// did_save call this after parsing on a blocking thread).
-    pub(crate) fn cache_loc_parse(
-        &self,
-        uri: &str,
-        outcome: crate::parser::loc_parser::LocParseOutcome,
-    ) {
-        self.document_locs
-            .insert(uri.to_string(), std::sync::Arc::new(outcome));
-    }
-
-    /// Get the cached loc parse for `uri`, or parse fresh. Mirrors
-    /// `ensure_ast_cached`'s contract: only OPEN documents are cached —
-    /// unopened workspace-scan files parse fresh without caching, since no
-    /// `did_close` ever evicts them.
-    pub(crate) fn ensure_loc_cached(
-        &self,
-        uri: &str,
-        content: &str,
-        path: &str,
-    ) -> std::sync::Arc<crate::parser::loc_parser::LocParseOutcome> {
-        if let Some(cached) = self.document_locs.get(uri) {
-            return cached.clone();
-        }
-        if !self.documents.contains_key(uri) {
-            return std::sync::Arc::new(crate::parser::loc_parser::parse_loc_file(content, path));
-        }
-        let outcome = std::sync::Arc::new(crate::parser::loc_parser::parse_loc_file(content, path));
-        self.document_locs.insert(uri.to_string(), outcome.clone());
-        outcome
-    }
-
-    /// Get an AST that is guaranteed to match the current document content.
-    ///
-    /// If the cached AST is stale (document was edited after the last parse),
-    /// re-parses immediately on a blocking thread and updates the cache.
-    /// This prevents semantic token highlighting from lagging behind the editor
-    /// during the `did_change` debounce window (where `self.documents` has been
-    /// updated but `self.document_asts` hasn't been re-parsed yet).
-    pub(crate) async fn get_or_parse_ast(
-        &self,
-        uri: &str,
-    ) -> Option<(Arc<ast::Script>, Vec<(String, ast::Range)>)> {
-        // Fast path: check if cached AST is fresh by comparing source text
-        // with current document content (BOM-stripped, since the parser strips it).
-        if let Some(cached) = self.document_asts.get(uri) {
-            let is_fresh = self.documents.get(uri).is_some_and(|content| {
-                let content_clean = content.strip_prefix('\u{feff}').unwrap_or(&content);
-                &*cached.0.source == content_clean
-            });
-            if is_fresh {
-                return Some((cached.0.clone(), cached.1.clone()));
-            }
-        }
-
-        // Stale or no cache — re-parse from current document content.
-        let content = self.documents.get(uri)?.value().clone();
-        let (script, errors) = tokio::task::spawn_blocking(move || parser::parse_script(&content))
-            .await
-            .ok()?;
-        let script = Arc::new(script);
-        let result = (script.clone(), errors.clone());
-        self.document_asts.insert(uri.to_string(), (script, errors));
-        Some(result)
     }
 
     // ── Processing tracking ───────────────────────────────────────────
@@ -2489,9 +2401,7 @@ impl ValidationCtx {
     pub(crate) fn from_backend(backend: &Backend) -> Self {
         Self {
             scanner_data: Arc::clone(&backend.scanner_data),
-            documents: Arc::clone(&backend.documents),
-            document_asts: Arc::clone(&backend.document_asts),
-            document_locs: Arc::clone(&backend.document_locs),
+            doc_store: Arc::clone(&backend.doc_store),
             config: Arc::clone(&backend.config),
             workspace_roots: ArcSwap::new(backend.workspace_roots.load_full()),
         }
@@ -2510,53 +2420,6 @@ impl ValidationCtx {
                 None => crate::utils::map_config::get_map_config(std::path::Path::new(".")),
             },
         }
-    }
-
-    /// Parse and cache the AST for a URI. Returns (Arc<Script>, parse_errors).
-    pub(crate) fn cache_ast(
-        &self,
-        uri: &str,
-        content: &str,
-    ) -> (Arc<ast::Script>, Vec<(String, ast::Range)>) {
-        let (script, errors) = parser::parse_script(content);
-        let script = Arc::new(script);
-        self.document_asts
-            .insert(uri.to_string(), (script.clone(), errors.clone()));
-        (script, errors)
-    }
-
-    /// Get cached AST for a URI, or parse+cache from document text if missing.
-    pub(crate) fn ensure_ast_cached(
-        &self,
-        uri: &str,
-    ) -> Option<(Arc<ast::Script>, Vec<(String, ast::Range)>)> {
-        if let Some(cached) = self.document_asts.get(uri) {
-            return Some((cached.0.clone(), cached.1.clone()));
-        }
-        self.documents
-            .get(uri)
-            .map(|content| self.cache_ast(uri, &content))
-    }
-
-    /// Get the cached loc parse for `uri`, or parse fresh. Mirrors
-    /// `ensure_ast_cached`'s contract: only OPEN documents are cached —
-    /// unopened workspace-scan files parse fresh without caching, since no
-    /// `did_close` ever evicts them.
-    pub(crate) fn ensure_loc_cached(
-        &self,
-        uri: &str,
-        content: &str,
-        path: &str,
-    ) -> std::sync::Arc<crate::parser::loc_parser::LocParseOutcome> {
-        if let Some(cached) = self.document_locs.get(uri) {
-            return cached.clone();
-        }
-        if !self.documents.contains_key(uri) {
-            return std::sync::Arc::new(crate::parser::loc_parser::parse_loc_file(content, path));
-        }
-        let outcome = std::sync::Arc::new(crate::parser::loc_parser::parse_loc_file(content, path));
-        self.document_locs.insert(uri.to_string(), outcome.clone());
-        outcome
     }
 
     /// Workspace-root-relative path for `uri` in forward-slash form (URI

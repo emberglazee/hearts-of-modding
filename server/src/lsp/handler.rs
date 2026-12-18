@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use tokio_util::sync::CancellationToken;
 use tower_lsp_server::LanguageServer;
 use tower_lsp_server::jsonrpc::Result;
 use tower_lsp_server::ls_types::*;
@@ -789,14 +788,7 @@ impl LanguageServer for Backend {
 
         // Cancel any previous in-flight parse for this document.
         // Rapid keystrokes cancel each other, preventing CPU spiking.
-        if let Some(token) = self.document_cancellation_tokens.get(&uri) {
-            token.cancel();
-        }
-
-        // Create a fresh cancellation token for this parse attempt.
-        let cancellation_token = CancellationToken::new();
-        self.document_cancellation_tokens
-            .insert(uri.clone(), cancellation_token.clone());
+        let cancellation_token = self.begin_debounced_parse(&uri);
 
         // Debounce: sleep for 80ms, but wake immediately if cancelled.
         // Unlike the old version-query approach, select! ensures we don't
@@ -1003,10 +995,7 @@ impl LanguageServer for Backend {
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         let uri = params.text_document.uri.as_str().to_string();
         // Cancel any in-flight parse for this document
-        if let Some(token) = self.document_cancellation_tokens.get(&uri) {
-            token.cancel();
-        }
-        self.document_cancellation_tokens.remove(&uri);
+        self.cancel_parse(&uri);
         // VS Code keeps the LAST publishDiagnostics payload for a closed file in
         // the Problems panel until something publishes again — in push mode the
         // client's close-time cleanup only handles pull-mode bookkeeping. If the
