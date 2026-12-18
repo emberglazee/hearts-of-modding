@@ -26,6 +26,46 @@ use crate::utf16_len;
 use crate::utils::lsp_convert::{RangeMapper, ast_related_info_to_lsp, ast_tag_to_lsp};
 use crate::validation::advanced_validation;
 
+/// Per-kind line-data validator signature: `(ctx, content, diagnostics)`.
+type LineValidator = fn(&ValidationCtx, &str, &mut Vec<Diagnostic>);
+
+/// Line-data validators selected by URI suffix. Rows are matched in order
+/// (first match wins), mirroring the historical if/else chain; Windows
+/// backslash spellings are listed where the original checked them.
+const MAP_TEXT_VALIDATORS: &[(&[&str], LineValidator)] = &[
+    (
+        &["/map/supply_nodes.txt", "\\map\\supply_nodes.txt"],
+        ValidationCtx::validate_supply_nodes_content,
+    ),
+    (
+        &["/map/railways.txt", "\\map\\railways.txt"],
+        ValidationCtx::validate_railways_content,
+    ),
+    (
+        &["/map/buildings.txt", "\\map\\buildings.txt"],
+        ValidationCtx::validate_map_buildings_content,
+    ),
+    (
+        &["/map/unitstacks.txt", "\\map\\unitstacks.txt"],
+        ValidationCtx::validate_unitstacks_content,
+    ),
+    (
+        &["/map/weatherpositions.txt", "\\map\\weatherpositions.txt"],
+        ValidationCtx::validate_weather_positions_content,
+    ),
+    (
+        &["adjacency_rules.txt"],
+        ValidationCtx::validate_adjacency_rules_content,
+    ),
+];
+
+fn map_text_validator(uri_str: &str) -> Option<LineValidator> {
+    MAP_TEXT_VALIDATORS
+        .iter()
+        .find(|(patterns, _)| patterns.iter().any(|p| uri_str.ends_with(p)))
+        .map(|(_, validator)| *validator)
+}
+
 impl ValidationCtx {
     /// Create a cheap-clone handle from `&Backend`.
     pub(crate) fn from_backend(backend: &Backend) -> Self {
@@ -213,49 +253,28 @@ impl ValidationCtx {
         // document (multi-root safe), not the server CWD.
         let map_config = self.map_config_for_uri(uri.as_str());
 
-        if uri.as_str().ends_with(".yml") {
+        let uri_str = uri.as_str();
+        if uri_str.ends_with(".yml") {
             self.validate_localization_content(uri, content, &mut diagnostics);
-        } else if uri.as_str().ends_with("/map/supply_nodes.txt")
-            || uri.as_str().ends_with("\\map\\supply_nodes.txt")
-        {
-            self.validate_supply_nodes_content(content, &mut diagnostics);
-        } else if uri.as_str().ends_with("/map/railways.txt")
-            || uri.as_str().ends_with("\\map\\railways.txt")
-        {
-            self.validate_railways_content(content, &mut diagnostics);
-        } else if uri.as_str().ends_with("/map/buildings.txt")
-            || uri.as_str().ends_with("\\map\\buildings.txt")
-        {
-            self.validate_map_buildings_content(content, &mut diagnostics);
-        } else if uri.as_str().ends_with("/map/unitstacks.txt")
-            || uri.as_str().ends_with("\\map\\unitstacks.txt")
-        {
-            self.validate_unitstacks_content(content, &mut diagnostics);
-        } else if uri.as_str().ends_with("/map/weatherpositions.txt")
-            || uri.as_str().ends_with("\\map\\weatherpositions.txt")
-        {
-            self.validate_weather_positions_content(content, &mut diagnostics);
-        } else if uri.as_str().ends_with("adjacency_rules.txt") {
-            self.validate_adjacency_rules_content(content, &mut diagnostics);
-        } else if uri.as_str().ends_with(&map_config.adjacencies) {
+        } else if let Some(validator) = map_text_validator(uri_str) {
+            validator(self, content, &mut diagnostics);
+        } else if uri_str.ends_with(&map_config.adjacencies) {
             self.validate_adjacencies_content(content, &mut diagnostics);
-        } else if uri.as_str().ends_with(&map_config.definitions) {
+        } else if uri_str.ends_with(&map_config.definitions) {
             self.validate_definition_content(content, &mut diagnostics);
-        } else if uri.as_str().contains("/common/strategic_regions/")
-            && uri.as_str().ends_with(".txt")
-        {
-            let (script, parse_errors) = self.parse_validation_ast(uri.as_str(), content);
+        } else if uri_str.contains("/common/strategic_regions/") && uri_str.ends_with(".txt") {
+            let (script, parse_errors) = self.parse_validation_ast(uri_str, content);
             Self::push_parse_error_diagnostics(&mut diagnostics, &parse_errors, &mapper);
             self.validate_strategic_region_content(&script, &mut diagnostics);
-            self.check_semantic(&script, &mut diagnostics, styling_enabled, uri.as_str());
+            self.check_semantic(&script, &mut diagnostics, styling_enabled, uri_str);
             script_opt = Some(script);
-        } else if uri.as_str().ends_with(".csv") {
+        } else if uri_str.ends_with(".csv") {
             // Do not parse other CSV files as clausewitz scripts
         } else {
-            let (script, parse_errors) = self.parse_validation_ast(uri.as_str(), content);
+            let (script, parse_errors) = self.parse_validation_ast(uri_str, content);
             Self::push_parse_error_diagnostics(&mut diagnostics, &parse_errors, &mapper);
             // Semantic validation
-            self.check_semantic(&script, &mut diagnostics, styling_enabled, uri.as_str());
+            self.check_semantic(&script, &mut diagnostics, styling_enabled, uri_str);
             script_opt = Some(script);
         }
 
