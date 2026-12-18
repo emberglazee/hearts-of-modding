@@ -1,8 +1,8 @@
 use crate::ScannerData;
 use crate::data::interner::InternedStr;
-use crate::for_each_standard_scanner;
 use crate::parser::ast;
 use crate::scanner::incremental_scanner::{index_key, path_matches};
+use crate::standard_scanners;
 use crate::utils::lsp_convert::{is_pos_in_range, to_byte_position};
 use std::collections::HashMap;
 use tower_lsp_server::ls_types::Position;
@@ -110,19 +110,21 @@ impl<'a> EntityLookup<'a> {
             };
         }
 
-        // Standard scanners (generated via registry)
+        // Standard scanners (generated from the descriptor table)
         macro_rules! std_lookup_get {
-            ($mod:ident, $ty:ident, $kind:ident, $field:ident, $dir:expr, $ext:expr) => {
-                if let Some(entity) = self.data.$field.get(key) {
-                    results.push(EntityLocation {
-                        kind: EntityKind::$kind,
-                        range: entity.range.clone(),
-                        path: entity.path.clone(),
-                    });
-                }
+            ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+                $(
+                    if let Some(entity) = self.data.$field.get(key) {
+                        results.push(EntityLocation {
+                            kind: EntityKind::$kind,
+                            range: entity.range.clone(),
+                            path: entity.path.clone(),
+                        });
+                    }
+                )*
             };
         }
-        for_each_standard_scanner!(std_lookup_get);
+        standard_scanners!(std_lookup_get);
 
         // Special scanners (manual)
         try_lookup!(ScriptedTrigger, scripted_triggers);
@@ -348,34 +350,36 @@ impl<'a> EntityLookup<'a> {
             };
         }
 
-        // Standard scanners (generated)
+        // Standard scanners (generated from the descriptor table)
         macro_rules! std_check_entity {
-            ($mod:ident, $ty:ident, $kind:ident, $field:ident, $dir:expr, $ext:expr) => {
-                // Reverse per-path index (`<field>_file_index`: path → declared
-                // names) so we only iterate the entities declared in THIS file,
-                // instead of scanning every entity in the map. The index is
-                // keyed by forward-slash-normalized paths; the lookup
-                // normalizes `path` to match (see `index_key`).
-                paste::paste! {
-                    let index = &self.data.[<$field _file_index>];
-                    if let Some(names) = index.get(&index_key(path)) {
-                        for name in names.value() {
-                            if let Some(entity) = self.data.$field.get(&**name) {
-                                let e = entity.value();
-                                if is_pos_in_range(pos, &e.range) {
-                                    return Some((
-                                        EntityKind::$kind,
-                                        e.range.clone(),
-                                        name.to_string(),
-                                    ));
+            ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+                $(
+                    // Reverse per-path index (`<field>_file_index`: path → declared
+                    // names) so we only iterate the entities declared in THIS file,
+                    // instead of scanning every entity in the map. The index is
+                    // keyed by forward-slash-normalized paths; the lookup
+                    // normalizes `path` to match (see `index_key`).
+                    paste::paste! {
+                        let index = &self.data.[<$field _file_index>];
+                        if let Some(names) = index.get(&index_key(path)) {
+                            for name in names.value() {
+                                if let Some(entity) = self.data.$field.get(&**name) {
+                                    let e = entity.value();
+                                    if is_pos_in_range(pos, &e.range) {
+                                        return Some((
+                                            EntityKind::$kind,
+                                            e.range.clone(),
+                                            name.to_string(),
+                                        ));
+                                    }
                                 }
                             }
                         }
                     }
-                }
+                )*
             };
         }
-        for_each_standard_scanner!(std_check_entity);
+        standard_scanners!(std_check_entity);
 
         // Special scanners (manual)
         check_entity!(Event, events);
@@ -444,15 +448,17 @@ impl<'a> EntityLookup<'a> {
             };
         }
 
-        // Standard scanners (generated)
+        // Standard scanners (generated from the descriptor table)
         macro_rules! std_collect_names {
-            ($mod:ident, $ty:ident, $kind:ident, $field:ident, $dir:expr, $ext:expr) => {
-                for entry in self.data.$field.iter() {
-                    names.insert(entry.key().to_string(), EntityKind::$kind);
-                }
+            ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+                $(
+                    for entry in self.data.$field.iter() {
+                        names.insert(entry.key().to_string(), EntityKind::$kind);
+                    }
+                )*
             };
         }
-        for_each_standard_scanner!(std_collect_names);
+        standard_scanners!(std_collect_names);
 
         // Decision categories — derived from decisions DashMap
         {

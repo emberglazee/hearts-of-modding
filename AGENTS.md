@@ -69,7 +69,7 @@ server/src/
 │   ├── focus_filters.rs  # Focus search-filter definitions
 │   ├── ideology_schema.rs # Static ideology validation sets (rules, sub-ideology keys)
 │   ├── operation_schema.rs # Static operations schema (41 operation keys, phase-entry keys, ranges)
-│   ├── scanner_data.rs   # ScannerData struct (116 fields: DashMaps/DashSets/ArcSwap, per-path reverse indexes, event/tech dep graphs)
+│   ├── scanner_data.rs   # ScannerData: manual DashMaps/DashSets/ArcSwap + Deref to generated StandardScannerFields (23 std map+index pairs), reverse indexes, dep graphs
 │   ├── entity_lookup.rs  # Adapter over &ScannerData — find_definition, entity_at, EntityKind enum, etc.
 │   ├── interner.rs       # String interning (InternedStr = Arc<str>) for DashMap keys
 │   └── layered_value.rs  # VFS layering: LayeredValue<T> preserves vanilla→mod→submod layers
@@ -101,7 +101,7 @@ server/src/
 │   └── csv_parser.rs     # CSV file parser
 ├── scanner/              # File scanners + orchestration (51 files: 44 entity scanners + dep graphs, overlay, incremental, orchestrator, registry)
 │   ├── mod.rs            # Registry — re-exports all scanner modules
-│   ├── registry.rs       # `for_each_standard_scanner!` macro: the master list of 1:1 scanner modules
+│   ├── registry.rs       # `standard_scanners!` descriptor table (23 1:1 scanners: dirs, exts, scan fn, log) — generates ScannerData fields, lookup arms, HasPath, orchestrator batch
 │   ├── orchestrator.rs   # Orchestrates all scans + load_assets
 │   ├── incremental_scanner.rs # Partial rescans for changed files + remove_path (incl. DecisionCategories, event/tech dep-graph cleanup)
 │   ├── file_overlay.rs   # FileOverlay VFS — file-level override for script scanning
@@ -175,7 +175,7 @@ server/src/
 **Key data flow:**
 
 1. `main.rs`: a positional file path dispatches to `cli_analyze::run` (same `Backend`); otherwise it starts the stdio LSP `Server` with `LspService::new(Backend::new)`. `Backend::new()` builds `config.rs` + `ScannerData` + bounded `compute_pool` (Rayon) + `base_token_keywords`/`token_keywords`/`entity_token_context` (ArcSwap) + completion entity cache.
-2. `scanner::orchestrator` runs the scanner modules in parallel (entity scanners driven by the `for_each_standard_scanner!` macro + custom scans), populates `ScannerData` DashMaps (vanilla → dependency mods → workspace via `LayeredValue`); `data/hoi4_data.json` is embedded at compile time via `include_str!` (minified in `build.rs` into `OUT_DIR`). It holds `triggers` (~600), `effects` (~580), `modifiers` (~880), `definitions` (35 `BlockSchema`s — declarative definition blocks, separate from invocable entities), `scopes`, `keyword_block_types`, `transparent_block_types`, `dynamic_variables`.
+2. `scanner::orchestrator` runs the scanner modules in parallel (standard 1:1 scanners driven by the `standard_scanners!` descriptor table through `scan_standard_scanners` + custom scans), populates `ScannerData` DashMaps (vanilla → dependency mods → workspace via `LayeredValue`); `data/hoi4_data.json` is embedded at compile time via `include_str!` (minified in `build.rs` into `OUT_DIR`). It holds `triggers` (~600), `effects` (~580), `modifiers` (~880), `definitions` (35 `BlockSchema`s — declarative definition blocks, separate from invocable entities), `scopes`, `keyword_block_types`, `transparent_block_types`, `dynamic_variables`.
 3. `lsp::handler` receives LSP requests, uses debounced AST cache (`document_asts`) + loc parse cache (`document_locs`, open docs only) with per-document `CancellationToken` to cancel stale parses; `client_workspace_roots` is captured from `initialize` (`workspaceFolders`, falling back to `rootUri`) and is the only valid source of "the workspace root".
 4. Semantic processing uses centralized `walk_script()` from `rules/visitor.rs` — single AST traversal calls both `AstVisitor` hooks + `ValidationRule::check_assignment`, replacing per-rule recursive walks. Heavy validation is dispatched to `compute_pool` via `ValidationCtx` (`Arc`-wrapped shared fields, `ArcSwap` roots) so the tokio event loop stays free; `run_in_compute_pool` wraps closures in `catch_unwind` and uses a oneshot.
 5. `ValidationRule::check_block` handles only top-level cross-entry analysis (no recursion); `AstVisitor` hooks cover per-node recursion (`BuildingRule`, `CharacterRule`, `EventValidationRule`, `DecisionsRule`, `StrategicRegionRule`, etc.). Rule families are registered once in `rules::registry::semantic_registry(uri, &scanner_data)` as `RuleSpec` entries (id + optional rule/visitor hooks); `GfxTextureRule` is URI-scoped to `.gfx`/`.gui`.

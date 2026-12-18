@@ -5,44 +5,26 @@ use crate::data::layered_value::LayeredValue;
 use crate::parser::ast;
 use crate::parser::defines_parser;
 use crate::parser::loc_parser;
-use crate::scanner::ability_scanner;
-use crate::scanner::achievement_scanner;
 use crate::scanner::adjacency_scanner;
-use crate::scanner::ai_area_scanner;
-use crate::scanner::ai_strategy_plan_scanner;
-use crate::scanner::bop_scanner;
-use crate::scanner::building_scanner;
-use crate::scanner::character_scanner;
 use crate::scanner::continent_scanner;
 use crate::scanner::country_scanner;
 use crate::scanner::event_scanner;
-use crate::scanner::focus_scanner;
-use crate::scanner::gfx_scanner;
-use crate::scanner::idea_scanner;
 use crate::scanner::ideology_scanner;
 use crate::scanner::logistics_scanner;
 use crate::scanner::map_object_scanner;
 use crate::scanner::modifier_scanner;
 use crate::scanner::music_scanner;
 use crate::scanner::oob_scanner;
-use crate::scanner::operation_phase_scanner;
-use crate::scanner::operation_scanner;
-use crate::scanner::operation_token_scanner;
-use crate::scanner::portrait_scanner;
 use crate::scanner::province_scanner;
-use crate::scanner::resource_scanner;
 use crate::scanner::scripted_loc_scanner;
 use crate::scanner::scripted_scanner;
 use crate::scanner::sound_scanner;
 use crate::scanner::sprite_scanner;
-use crate::scanner::state_category_scanner;
 use crate::scanner::state_scanner;
 use crate::scanner::strategic_region_scanner;
 use crate::scanner::technology_scanner;
 use crate::scanner::technology_tags_scanner;
-use crate::scanner::terrain_scanner;
 use crate::scanner::trait_scanner;
-use crate::scanner::unit_scanner;
 use crate::scanner::variable_scanner;
 use std::collections::{HashMap, HashSet};
 use tower_lsp_server::ls_types::MessageType;
@@ -83,6 +65,108 @@ macro_rules! scan_dashmap_overlay {
             .log_message(MessageType::INFO, format!($msg, count))
             .await;
     }};
+}
+
+/// One standard descriptor's scan as a boxed future.
+///
+/// Mirrors `scan_dashmap_overlay!`: gather winning files from every descriptor
+/// directory, filter by the row's extensions, run the scanner on the blocking
+/// pool, replace the map and log the count.
+macro_rules! standard_scan_future {
+    (
+        $self:ident,
+        $overlay:ident,
+        $module:ident,
+        $ty:ident,
+        $kind:ident,
+        $field:ident,
+        $dirs:expr,
+        $exts:expr,
+        $scan:ident,
+        $msg:literal
+    ) => {{
+        let filter = $self.get_sync_filter();
+        let mut all_files: Vec<std::path::PathBuf> = Vec::new();
+        for dir in $dirs {
+            all_files.extend($overlay.winning_files_in(dir));
+        }
+        let filtered: Vec<std::path::PathBuf> = all_files
+            .into_iter()
+            .filter(|p| {
+                p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| $exts.contains(&e))
+            })
+            .collect();
+        Box::pin(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                crate::scanner::$module::$scan(&filtered, &filter)
+            })
+            .await
+            .unwrap();
+            $self.scanner_data.$field.clear();
+            for (k, v) in result {
+                $self
+                    .scanner_data
+                    .$field
+                    .insert(k.into(), crate::data::layered_value::LayeredValue::new(v));
+            }
+            let count = $self.scanner_data.$field.len();
+            $self
+                .client
+                .log_message(MessageType::INFO, format!($msg, count))
+                .await;
+        })
+    }};
+}
+
+impl Backend {
+    /// Run every descriptor-backed standard scanner concurrently.
+    ///
+    /// Rows whose full scan needs extra work stay hand-written and are skipped
+    /// here: `scan_sprites` (DLC interface dirs + dedupe), `scan_decisions`
+    /// (decision-category extras + reverse index) and `scan_technologies`
+    /// (tech dependency-graph rebuild).
+    pub(crate) async fn scan_standard_scanners(
+        &self,
+        overlay: &crate::scanner::file_overlay::FileOverlay,
+    ) {
+        let mut scans: Vec<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>>> =
+            Vec::new();
+        macro_rules! push_one_standard_scan {
+            ($scans:ident, $self:ident, $overlay:ident, sprite_scanner, $($rest:tt)*) => {};
+            ($scans:ident, $self:ident, $overlay:ident, decision_scanner, $($rest:tt)*) => {};
+            ($scans:ident, $self:ident, $overlay:ident, technology_scanner, $($rest:tt)*) => {};
+            (
+                $scans:ident,
+                $self:ident,
+                $overlay:ident,
+                $module:ident,
+                $ty:ident,
+                $kind:ident,
+                $field:ident,
+                $dirs:expr,
+                $exts:expr,
+                $scan:ident,
+                $msg:literal
+            ) => {
+                $scans.push(standard_scan_future!(
+                    $self, $overlay, $module, $ty, $kind, $field, $dirs, $exts, $scan, $msg
+                ));
+            };
+        }
+        macro_rules! push_scan {
+            ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+                $(
+                    push_one_standard_scan!(
+                        scans, self, overlay, $module, $ty, $kind, $field, $dirs, $exts, $scan, $msg
+                    );
+                )*
+            };
+        }
+        crate::standard_scanners!(push_scan);
+        futures::future::join_all(scans).await;
+    }
 }
 
 // ── Scan methods ────────────────────────────────────────────────────
@@ -276,18 +360,6 @@ impl Backend {
             .await;
     }
 
-    pub(crate) async fn scan_terrains(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/terrain",
-            terrain_scanner::scan_terrain_files,
-            terrain_categories,
-            &["txt"],
-            "Loaded {} terrain categories"
-        );
-    }
-
     pub(crate) async fn scan_events(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
         let filter = self.get_sync_filter();
         let mut files: Vec<std::path::PathBuf> = overlay.winning_files_in("events");
@@ -360,141 +432,6 @@ impl Backend {
             .await;
     }
 
-    pub(crate) async fn scan_focuses(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
-        // Both engine focus dirs: common/national_focus (regular + shared
-        // focuses) and common/continuous_focus (continuous focus palettes,
-        // 1.15+). The scanner recurses into focus_tree/continuous_focus_palette
-        // blocks, so one file list over both dirs extracts everything.
-        // NB: scan_dashmap_overlay! clears the field, so the two prefixes must
-        // be concatenated into a single call rather than two macro invocations.
-        let filter = self.get_sync_filter();
-        let mut all_files: Vec<std::path::PathBuf> =
-            overlay.winning_files_in("common/national_focus");
-        all_files.extend(overlay.winning_files_in("common/continuous_focus"));
-        let filtered: Vec<std::path::PathBuf> = all_files
-            .into_iter()
-            .filter(|p| {
-                p.extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| ["txt"].contains(&e))
-            })
-            .collect();
-        let result = tokio::task::spawn_blocking(move || {
-            focus_scanner::scan_focus_files(&filtered, &filter)
-        })
-        .await
-        .unwrap();
-        self.scanner_data.focuses.clear();
-        for (k, v) in result {
-            self.scanner_data
-                .focuses
-                .insert(k.into(), crate::data::layered_value::LayeredValue::new(v));
-        }
-        let count = self.scanner_data.focuses.len();
-        self.client
-            .log_message(
-                MessageType::INFO,
-                format!("Total: Loaded {} focus definitions", count),
-            )
-            .await;
-    }
-
-    pub(crate) async fn scan_abilities(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/abilities",
-            ability_scanner::scan_ability_files,
-            abilities,
-            &["txt"],
-            "Total: Loaded {} abilities"
-        );
-    }
-
-    pub(crate) async fn scan_operations(
-        &self,
-        overlay: &crate::scanner::file_overlay::FileOverlay,
-    ) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/operations",
-            operation_scanner::scan_operation_files,
-            operations,
-            &["txt"],
-            "Total: Loaded {} operations"
-        );
-    }
-
-    pub(crate) async fn scan_operation_phases(
-        &self,
-        overlay: &crate::scanner::file_overlay::FileOverlay,
-    ) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/operation_phases",
-            operation_phase_scanner::scan_operation_phase_files,
-            operation_phases,
-            &["txt"],
-            "Total: Loaded {} operation phases"
-        );
-    }
-
-    pub(crate) async fn scan_operation_tokens(
-        &self,
-        overlay: &crate::scanner::file_overlay::FileOverlay,
-    ) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/operation_tokens",
-            operation_token_scanner::scan_operation_token_files,
-            operation_tokens,
-            &["txt"],
-            "Total: Loaded {} operation tokens"
-        );
-    }
-
-    pub(crate) async fn scan_aces(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/aces",
-            crate::scanner::ace_scanner::scan_ace_files,
-            ace_modifiers,
-            &["txt"],
-            "Total: Loaded {} ace modifiers"
-        );
-    }
-
-    pub(crate) async fn scan_ai_strategy_plans(
-        &self,
-        overlay: &crate::scanner::file_overlay::FileOverlay,
-    ) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/ai_strategy_plans",
-            ai_strategy_plan_scanner::scan_ai_strategy_plan_files,
-            ai_strategy_plans,
-            &["txt"],
-            "Total: Loaded {} AI strategy plans"
-        );
-    }
-
-    pub(crate) async fn scan_ai_areas(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/ai_areas",
-            ai_area_scanner::scan_ai_area_files,
-            ai_areas,
-            &["txt"],
-            "Total: Loaded {} AI areas"
-        );
-    }
-
     pub(crate) async fn scan_continents(
         &self,
         overlay: &crate::scanner::file_overlay::FileOverlay,
@@ -521,21 +458,6 @@ impl Backend {
                 format!("Total: Loaded {} continent definitions", c.len()),
             )
             .await;
-    }
-
-    pub(crate) async fn scan_portraits(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
-        // Portrait pools live at top-level portraits/*.txt (NOT gfx/portraits).
-        // Must match the incremental classifier (incremental_scanner.rs) and the
-        // roots-based scan_portraits in portrait_scanner.rs.
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "portraits",
-            portrait_scanner::scan_portrait_files,
-            portraits,
-            &["txt"],
-            "Total: Loaded {} portrait definitions"
-        );
     }
 
     pub(crate) async fn scan_music(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
@@ -682,38 +604,6 @@ impl Backend {
             .await;
     }
 
-    pub(crate) async fn scan_buildings(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/buildings",
-            building_scanner::scan_building_files,
-            buildings,
-            &["txt"],
-            "Total: Loaded {} buildings"
-        );
-    }
-
-    /// Equipment archetypes and variants from `common/units/equipment`.
-    ///
-    /// `modules/` sits inside the same directory and is scanned too, but its
-    /// files hold `equipment_modules = { }` rather than `equipments = { }`, so
-    /// the extractor leaves them alone.
-    pub(crate) async fn scan_equipments(
-        &self,
-        overlay: &crate::scanner::file_overlay::FileOverlay,
-    ) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/units/equipment",
-            crate::scanner::equipment_scanner::scan_equipment_files,
-            equipments,
-            &["txt"],
-            "Total: Loaded {} equipments"
-        );
-    }
-
     pub(crate) async fn scan_decisions(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
         scan_dashmap_overlay!(
             self,
@@ -777,66 +667,6 @@ impl Backend {
                 )
                 .await;
         }
-    }
-
-    pub(crate) async fn scan_resources(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/resources",
-            resource_scanner::scan_resource_files,
-            resources,
-            &["txt"],
-            "Total: Loaded {} resources"
-        );
-    }
-
-    pub(crate) async fn scan_state_categories(
-        &self,
-        overlay: &crate::scanner::file_overlay::FileOverlay,
-    ) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/state_category",
-            state_category_scanner::scan_state_category_files,
-            state_categories,
-            &["txt"],
-            "Total: Loaded {} state categories"
-        );
-    }
-
-    pub(crate) async fn scan_achievements(
-        &self,
-        overlay: &crate::scanner::file_overlay::FileOverlay,
-    ) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/achievements",
-            achievement_scanner::scan_achievement_files,
-            achievements,
-            &["txt"],
-            "Total: Loaded {} achievements"
-        );
-    }
-
-    pub(crate) async fn scan_balance_of_powers(
-        &self,
-        overlay: &crate::scanner::file_overlay::FileOverlay,
-    ) {
-        // Engine path is common/bop (no underscore / no "balance_of_power" dir).
-        // Must match the incremental classifier (incremental_scanner.rs) and the
-        // roots-based scan_balance_of_powers in bop_scanner.rs.
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/bop",
-            bop_scanner::scan_balance_of_power_files,
-            balance_of_powers,
-            &["txt"],
-            "Total: Loaded {} balance of power definitions"
-        );
     }
 
     pub(crate) async fn scan_defines(&self, roots: &[std::path::PathBuf]) {
@@ -1277,45 +1107,6 @@ impl Backend {
             .await;
     }
 
-    pub(crate) async fn scan_characters(
-        &self,
-        overlay: &crate::scanner::file_overlay::FileOverlay,
-    ) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/characters",
-            character_scanner::scan_character_files,
-            characters,
-            &["txt"],
-            "Total: Loaded {} characters"
-        );
-    }
-
-    pub(crate) async fn scan_ideas(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "common/ideas",
-            idea_scanner::scan_idea_files,
-            ideas,
-            &["txt"],
-            "Total: Loaded {} ideas"
-        );
-    }
-
-    pub(crate) async fn scan_gfx(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
-        scan_dashmap_overlay!(
-            self,
-            overlay,
-            "interface",
-            gfx_scanner::scan_color_code_files,
-            color_codes,
-            &["gfx"],
-            "Total: Loaded {} color codes from interface/*.gfx"
-        );
-    }
-
     pub(crate) async fn scan_countries(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
         let filter = self.get_sync_filter();
         let mut files: Vec<std::path::PathBuf> = Vec::new();
@@ -1484,34 +1275,6 @@ impl Backend {
                     "Total: Loaded {} OOB division templates and {} fleets",
                     self.scanner_data.oob_division_templates.len(),
                     self.scanner_data.oob_fleets.len()
-                ),
-            )
-            .await;
-    }
-
-    pub(crate) async fn scan_units(&self, overlay: &crate::scanner::file_overlay::FileOverlay) {
-        let filter = self.get_sync_filter();
-        let files: Vec<std::path::PathBuf> = overlay
-            .winning_files_in("common/units")
-            .into_iter()
-            .filter(|p| p.extension().is_some_and(|ext| ext == "txt"))
-            .collect();
-        let result =
-            tokio::task::spawn_blocking(move || unit_scanner::scan_unit_files(&files, &filter))
-                .await
-                .unwrap();
-        self.scanner_data.unit_types.clear();
-        for (k, v) in result {
-            self.scanner_data
-                .unit_types
-                .insert(k.into(), crate::data::layered_value::LayeredValue::new(v));
-        }
-        self.client
-            .log_message(
-                MessageType::INFO,
-                format!(
-                    "Total: Loaded {} unit types from common/units",
-                    self.scanner_data.unit_types.len()
                 ),
             )
             .await;

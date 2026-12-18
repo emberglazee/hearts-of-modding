@@ -1,6 +1,5 @@
 use crate::data::interner::InternedStr;
 use crate::data::scanner_data::ScannerData;
-use crate::for_each_standard_scanner;
 use crate::parser::ast;
 use crate::parser::defines_parser;
 use crate::parser::loc_parser;
@@ -43,6 +42,7 @@ use crate::scanner::terrain_scanner;
 use crate::scanner::trait_scanner;
 use crate::scanner::unit_scanner;
 use crate::scanner::variable_scanner;
+use crate::standard_scanners;
 use once_cell::sync::Lazy;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -321,13 +321,13 @@ impl_has_path!(tag_alias_scanner::TagAlias);
 impl_has_path!(adjacency_scanner::AdjacencyRule);
 impl_has_path!(technology_tags_scanner::TechnologyTag);
 
-// Standard scanners (generated via registry)
+// Standard scanners (generated from the descriptor table)
 macro_rules! gen_has_path {
-    ($mod:ident, $ty:ident, $kind:ident, $field:ident, $dir:expr, $ext:expr) => {
-        impl_has_path!(crate::scanner::$mod::$ty);
+    ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+        $( impl_has_path!(crate::scanner::$module::$ty); )*
     };
 }
-for_each_standard_scanner!(gen_has_path);
+standard_scanners!(gen_has_path);
 
 /// True when `path` holds line-data rather than HOI4 script.
 ///

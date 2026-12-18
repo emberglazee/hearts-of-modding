@@ -288,12 +288,16 @@ fn standard_scanner_classification_snapshot() {
     let mut actual: Vec<(String, Vec<&'static str>)> = Vec::new();
 
     macro_rules! classify_entry {
-        ($module:ident, $ty:ident, $kind:ident, $field:ident, $dir:expr, $ext:expr) => {{
-            let path = format!("/mod/{}/00_probe.{}", $dir, $ext[0]);
-            actual.push((stringify!($module).to_string(), category_names(&path)));
-        }};
+        ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+            $(
+                {
+                    let path = format!("/mod/{}/00_probe.{}", $dirs[0], $exts[0]);
+                    actual.push((stringify!($module).to_string(), category_names(&path)));
+                }
+            )*
+        };
     }
-    crate::for_each_standard_scanner!(classify_entry);
+    crate::standard_scanners!(classify_entry);
 
     assert_eq!(
         actual.len(),

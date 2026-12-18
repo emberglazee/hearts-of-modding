@@ -142,12 +142,15 @@ fn test_standard_scanner_count() {
     let mut count = 0usize;
 
     macro_rules! counter {
-        ($mod:ident, $ty:ident, $kind:ident, $field:ident, $dir:expr, $ext:expr) => {
-            count += 1;
+        ($(($mod:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+            $(
+                let _ = stringify!($mod);
+                count += 1;
+            )*
         };
     }
 
-    crate::for_each_standard_scanner!(counter);
+    crate::standard_scanners!(counter);
 
     assert_eq!(
         count, 23,
@@ -164,21 +167,28 @@ fn test_standard_scanner_count() {
 #[test]
 fn test_standard_scanner_dir_paths() {
     macro_rules! dir_check {
-        ($mod:ident, $ty:ident, $kind:ident, $field:ident, $dir:expr, $ext:expr) => {
-            match stringify!($mod) {
-                "bop_scanner" => assert_eq!(
-                    $dir, "common/bop",
-                    "balance of power files live at common/bop, not common/balance_of_power"
-                ),
-                "portrait_scanner" => assert_eq!(
-                    $dir, "portraits",
-                    "portrait pools live at top-level portraits/, not gfx/portraits"
-                ),
-                _ => {}
-            }
+        ($(($mod:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+            $(
+                match stringify!($mod) {
+                    "bop_scanner" => assert_eq!(
+                        $dirs[0], "common/bop",
+                        "balance of power files live at common/bop, not common/balance_of_power"
+                    ),
+                    "portrait_scanner" => assert_eq!(
+                        $dirs[0], "portraits",
+                        "portrait pools live at top-level portraits/, not gfx/portraits"
+                    ),
+                    "focus_scanner" => assert_eq!(
+                        $dirs.as_slice(),
+                        ["common/national_focus", "common/continuous_focus"].as_slice(),
+                        "focuses span both engine focus directories"
+                    ),
+                    _ => {}
+                }
+            )*
         };
     }
-    crate::for_each_standard_scanner!(dir_check);
+    crate::standard_scanners!(dir_check);
 }
 
 /// End-to-end: the FileOverlay must index `common/bop/*.txt` and `portraits/*.txt`
