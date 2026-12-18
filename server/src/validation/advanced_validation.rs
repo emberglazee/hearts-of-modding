@@ -105,6 +105,16 @@ pub const UNKNOWN_OPERATION_PHASE: &str = "HOM3031";
 /// Token name in `awarded_tokens` / `required_tokens` names no `common/operation_tokens` definition.
 pub const UNKNOWN_OPERATION_TOKEN: &str = "HOM3032";
 
+// ── Modifier usage validation (HOM3033) ──
+/// Modifier the engine rejects in a country modifier block. The 1.20.2.1
+/// engine logs "Incorrect usage of `supply_factor` modifier (use
+/// `supply_consumption_factor` instead)" during a full country-modifier
+/// recalculation when the country modifier aggregate holds `supply_factor`
+/// (modifier id 0x236). The check is on the aggregate, not the source, so
+/// idea, decision, country leader trait and ideology modifier blocks are
+/// flagged; state modifier pools never pass through the check.
+pub const INCORRECT_MODIFIER_USAGE: &str = "HOM3033";
+
 pub const PORTRAIT_UNKNOWN_GFX: &str = "HOM4001";
 pub const UNKNOWN_COUNTRY_METADATA_GFX: &str = "HOM4002";
 pub const IDEA_PICTURE_NOT_FOUND: &str = "HOM4003";

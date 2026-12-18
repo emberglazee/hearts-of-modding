@@ -4028,6 +4028,7 @@ impl ValidationCtx {
             rules::decisions::DecisionsRule::visitor(),
             rules::ideologies::IdeologyVisitor::visitor(),
             rules::ideologies::IdeologyDefinitionVisitor::visitor(uri),
+            rules::modifier_usage::ModifierUsageVisitor::visitor(),
         ];
 
         // Rules that still use check_assignment / check_block

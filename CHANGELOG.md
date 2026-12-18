@@ -31,6 +31,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Intelligence operations are now validated.** Unknown keys, missing `days`, `operatives`, `network_strength` or `phases`, and wrong value types or ranges in `common/operations/*.txt` are reported as HOM3028 to HOM3032. Phase names are checked against `common/operation_phases/` and token names against `common/operation_tokens/`.
 
+- **Country modifiers are now checked for `supply_factor`.** A national spirit, decision modifier, country leader trait or ideology modifier that uses `supply_factor` reports HOM3033 — the key is a no-op at country scope; use `supply_consumption_factor` instead and invert the value.
+
 - **Operation definitions, phases and tokens now highlight and hover.** Hovering an operation lists its duration, operatives, network strength, risk chance, phases and tokens, and hovering a phase or token shows where it is defined.
 
 ### 🩹 Fixed
