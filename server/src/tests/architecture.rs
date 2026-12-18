@@ -104,7 +104,12 @@ const CATEGORY_FIXTURES: &[(&str, &[&str])] = &[
     ("/mod/music/00_probe.asset", &["MusicAssets"]),
     ("/mod/sound/00_probe.asset", &["Sounds"]),
     ("/mod/portraits/00_probe.txt", &["Portraits", "Variables"]),
-    ("/mod/interface/00_probe.gfx", &["Sprites"]),
+    ("/mod/interface/00_probe.gfx", &["Sprites", "ColorCodes"]),
+    ("/mod/interface/00_probe.gui", &["Sprites"]),
+    (
+        "/mod/common/aces/00_probe.txt",
+        &["AceModifiers", "Variables"],
+    ),
     (
         "/mod/map/strategicregions/00_probe.txt",
         &["StrategicRegions", "Variables"],
@@ -184,6 +189,7 @@ fn file_category_exhaustive_anchor(category: FileCategory) {
         FileCategory::Continents => {}
         FileCategory::TagAliases => {}
         FileCategory::Abilities => {}
+        FileCategory::AceModifiers => {}
         FileCategory::AiStrategyPlans => {}
         FileCategory::AiAreas => {}
         FileCategory::Defines => {}
@@ -209,6 +215,7 @@ fn file_category_exhaustive_anchor(category: FileCategory) {
         FileCategory::Operations => {}
         FileCategory::OperationPhases => {}
         FileCategory::OperationTokens => {}
+        FileCategory::ColorCodes => {}
     }
 }
 
@@ -240,7 +247,7 @@ fn file_category_fixture_covers_every_variant() {
     seen.dedup();
     assert_eq!(
         seen.len(),
-        44,
+        46,
         "every FileCategory variant needs a fixture row: missing {:?}",
         seen
     );
@@ -249,14 +256,11 @@ fn file_category_fixture_covers_every_variant() {
 /// Every `for_each_standard_scanner!` entry: the directory it scans plus its
 /// first extension must classify to the same categories as today.
 ///
-/// `ace_scanner` (`common/aces`) is the one entry without a dedicated
-/// `FileCategory` — its probe classifies to the generic `["Variables"]` row.
-/// That gap is real and tracked, not a snapshot to paper over: wiring a
-/// dedicated Aces category belongs to the descriptor migration, not to a silent
-/// edit here.
+/// All entries now carry a dedicated `FileCategory` (the descriptor migration
+/// added `AceModifiers` and `ColorCodes` plus `.gui` sprite classification).
 const STANDARD_SCANNER_CLASSIFICATION: &[(&str, &[&str])] = &[
     ("ability_scanner", &["Abilities", "Variables"]),
-    ("ace_scanner", &["Variables"]),
+    ("ace_scanner", &["AceModifiers", "Variables"]),
     ("achievement_scanner", &["Achievements", "Variables"]),
     ("ai_area_scanner", &["AiAreas", "Variables"]),
     (
@@ -269,7 +273,7 @@ const STANDARD_SCANNER_CLASSIFICATION: &[(&str, &[&str])] = &[
     ("idea_scanner", &["Ideas", "Variables"]),
     ("portrait_scanner", &["Portraits", "Variables"]),
     ("resource_scanner", &["Resources", "Variables"]),
-    ("sprite_scanner", &["Sprites"]),
+    ("sprite_scanner", &["Sprites", "ColorCodes"]),
     ("state_category_scanner", &["StateCategories", "Variables"]),
     ("terrain_scanner", &["Terrains", "Variables"]),
     ("unit_scanner", &["Units", "Variables"]),
@@ -277,7 +281,7 @@ const STANDARD_SCANNER_CLASSIFICATION: &[(&str, &[&str])] = &[
     ("bop_scanner", &["BalanceOfPower", "Variables"]),
     ("decision_scanner", &["Decisions", "Variables"]),
     ("equipment_scanner", &["Units", "Equipments", "Variables"]),
-    ("gfx_scanner", &["Sprites"]),
+    ("gfx_scanner", &["Sprites", "ColorCodes"]),
     ("operation_scanner", &["Operations", "Variables"]),
     ("operation_phase_scanner", &["OperationPhases", "Variables"]),
     ("operation_token_scanner", &["OperationTokens", "Variables"]),
@@ -288,7 +292,7 @@ fn standard_scanner_classification_snapshot() {
     let mut actual: Vec<(String, Vec<&'static str>)> = Vec::new();
 
     macro_rules! classify_entry {
-        ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+        ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
             $(
                 {
                     let path = format!("/mod/{}/00_probe.{}", $dirs[0], $exts[0]);

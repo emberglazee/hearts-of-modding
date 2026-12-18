@@ -4,43 +4,25 @@ use crate::parser::ast;
 use crate::parser::defines_parser;
 use crate::parser::loc_parser;
 use crate::parser::parser;
-use crate::scanner::ability_scanner;
-use crate::scanner::achievement_scanner;
 use crate::scanner::adjacency_scanner;
-use crate::scanner::ai_area_scanner;
-use crate::scanner::ai_strategy_plan_scanner;
-use crate::scanner::bop_scanner;
-use crate::scanner::building_scanner;
-use crate::scanner::character_scanner;
 use crate::scanner::continent_scanner;
 use crate::scanner::country_scanner;
 use crate::scanner::event_namespace_scanner;
 use crate::scanner::event_scanner;
-use crate::scanner::focus_scanner;
-use crate::scanner::idea_scanner;
 use crate::scanner::ideology_scanner;
 use crate::scanner::modifier_scanner;
 use crate::scanner::music_scanner;
 use crate::scanner::oob_scanner;
-use crate::scanner::operation_phase_scanner;
-use crate::scanner::operation_scanner;
-use crate::scanner::operation_token_scanner;
-use crate::scanner::portrait_scanner;
 use crate::scanner::province_scanner;
-use crate::scanner::resource_scanner;
 use crate::scanner::scripted_loc_scanner;
 use crate::scanner::scripted_scanner;
 use crate::scanner::sound_scanner;
-use crate::scanner::sprite_scanner;
-use crate::scanner::state_category_scanner;
 use crate::scanner::state_scanner;
 use crate::scanner::strategic_region_scanner;
 use crate::scanner::tag_alias_scanner;
 use crate::scanner::technology_scanner;
 use crate::scanner::technology_tags_scanner;
-use crate::scanner::terrain_scanner;
 use crate::scanner::trait_scanner;
-use crate::scanner::unit_scanner;
 use crate::scanner::variable_scanner;
 use crate::standard_scanners;
 use once_cell::sync::Lazy;
@@ -323,7 +305,7 @@ impl_has_path!(technology_tags_scanner::TechnologyTag);
 
 // Standard scanners (generated from the descriptor table)
 macro_rules! gen_has_path {
-    ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+    ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
         $( impl_has_path!(crate::scanner::$module::$ty); )*
     };
 }
@@ -399,9 +381,7 @@ pub(crate) fn classify_file(path: &str, definitions_file: &str) -> Vec<FileCateg
         if lower.contains("/common/scripted_localisation/") {
             cats.push(FileCategory::ScriptedLocalisation);
         }
-        if lower.contains("/common/achievements/") {
-            cats.push(FileCategory::Achievements);
-        }
+        // Modifiers (all three engine modifier directories).
         if lower.contains("/common/modifiers/")
             || lower.contains("/common/dynamic_modifiers/")
             || lower.contains("/common/modifier_definitions/")
@@ -423,37 +403,8 @@ pub(crate) fn classify_file(path: &str, definitions_file: &str) -> Vec<FileCateg
         if lower.contains("/common/scientist_traits/") {
             cats.push(FileCategory::Traits);
         }
-        if lower.contains("/common/ideas/") {
-            cats.push(FileCategory::Ideas);
-        }
-        if lower.contains("/common/characters/") {
-            cats.push(FileCategory::Characters);
-        }
-        if lower.contains("/common/buildings/") {
-            cats.push(FileCategory::Buildings);
-        }
-        // Prefixes MUST match the full scan in orchestrator.rs, or the file is
-        // scanned at startup and then never updated again (the bug this fixes).
-        // scan_resources -> "common/resources", scan_state_categories ->
-        // "common/state_category", scan_tag_aliases ->
-        // "common/country_tag_aliases", scan_continents -> map/continent.txt.
-        if lower.contains("/common/resources/") {
-            cats.push(FileCategory::Resources);
-        }
-        if lower.contains("/common/state_category/") {
-            cats.push(FileCategory::StateCategories);
-        }
         if lower.contains("/common/country_tag_aliases/") {
             cats.push(FileCategory::TagAliases);
-        }
-        if lower.contains("/common/abilities/") {
-            cats.push(FileCategory::Abilities);
-        }
-        if lower.contains("/common/ai_strategy_plans/") {
-            cats.push(FileCategory::AiStrategyPlans);
-        }
-        if lower.contains("/common/ai_areas/") {
-            cats.push(FileCategory::AiAreas);
         }
         if lower.contains("/common/defines/") {
             cats.push(FileCategory::Defines);
@@ -464,116 +415,57 @@ pub(crate) fn classify_file(path: &str, definitions_file: &str) -> Vec<FileCateg
         {
             cats.push(FileCategory::Countries);
         }
-
-        // Interface .gfx sprites
-        if lower.contains("/interface/") {
-            cats.push(FileCategory::Sprites);
-        }
-
-        // Portraits
-        if lower.contains("/portraits/") {
-            cats.push(FileCategory::Portraits);
-        }
-
         // Continents live in the single file map/continent.txt (the full scan
         // filters `winning_files_in("map")` down to that filename).
         if lower.ends_with("/map/continent.txt") {
             cats.push(FileCategory::Continents);
         }
-
         // Strategic regions — engine path is map/strategicregions (no underscore).
-        // NB: the full scan (orchestrator.rs) and scanner (strategic_region_scanner.rs)
-        // read `map/strategicregions`, so incremental classification MUST match that
-        // same path or edits/renames/deletes never refresh the region index.
         if lower.contains("/map/strategicregions/") {
             cats.push(FileCategory::StrategicRegions);
         }
-
         // States — engine path is history/states (one file per state).
-        // Previously unwired: scanner_data.states was startup-only and rotted
-        // on every edit, which the Tier-0 map cross-checks (HOM2003) need live.
         if lower.contains("/history/states/") {
             cats.push(FileCategory::States);
         }
-
-        // Balance of power
-        if lower.contains("/common/bop/") {
-            cats.push(FileCategory::BalanceOfPower);
-        }
-
-        // Decision definitions
-        if lower.contains("/common/decisions/") && !lower.contains("/common/decisions/categories/")
-        {
-            cats.push(FileCategory::Decisions);
-        }
-
         // Decision category declarations (common/decisions/categories/*.txt).
         // Distinct from decision bodies — they declare category names that the
-        // decisions rule checks (HOM5006). Previously these fell through to only
-        // Variables, so category edits never refreshed and HOM5006 went stale.
+        // decisions rule checks (HOM5006).
         if lower.contains("/common/decisions/categories/") {
             cats.push(FileCategory::DecisionCategories);
         }
-
-        // Unit type definitions (common/units/*.txt)
-        if lower.contains("/common/units/") {
-            cats.push(FileCategory::Units);
-        }
-
-        // Equipment archetypes and variants (common/units/equipment/**/*.txt).
-        // The directory sits inside common/units, so these files carry both
-        // categories; the equipment extractor ignores sub_units and vice versa.
-        if lower.contains("/common/units/equipment/") {
-            cats.push(FileCategory::Equipments);
-        }
-
-        // Technology definitions (common/technologies/*.txt)
-        if lower.contains("/common/technologies/") {
-            cats.push(FileCategory::Technologies);
-        }
-
         // Technology tags — categories + folders (common/technology_tags/*.txt)
         if lower.contains("/common/technology_tags/") {
             cats.push(FileCategory::TechnologyTags);
         }
-
-        // Intelligence operations — operation bodies and the phase/token
-        // definition families their validation resolves against. Prefixes
-        // mirror orchestrator.rs scan_operations / scan_operation_phases /
-        // scan_operation_tokens.
-        if lower.contains("/common/operations/") {
-            cats.push(FileCategory::Operations);
-        }
-        if lower.contains("/common/operation_phases/") {
-            cats.push(FileCategory::OperationPhases);
-        }
-        if lower.contains("/common/operation_tokens/") {
-            cats.push(FileCategory::OperationTokens);
-        }
-
         // OOB (order of battle)
         if lower.contains("/history/units/") {
             cats.push(FileCategory::Oob);
         }
-
-        // Terrain definitions
-        if lower.contains("/common/terrain/") {
-            cats.push(FileCategory::Terrains);
-        }
-
-        // Focus definitions — BOTH engine dirs: common/national_focus (regular
-        // + shared focuses) and common/continuous_focus (continuous focus
-        // palettes, 1.15+). Must match the full scan's prefixes in
-        // orchestrator.rs::scan_focuses or edits/renames/deletes never refresh.
-        if lower.contains("/common/national_focus/") || lower.contains("/common/continuous_focus/")
-        {
-            cats.push(FileCategory::Focuses);
-        }
-
         // Music song/txt files
         if lower.contains("/music/") {
             cats.push(FileCategory::MusicAssets);
         }
+
+        // Standard 1:1 scanner families — generated from the descriptor table
+        // (`standard_scanners!`): directory match per row, with optional
+        // exclusion fragments. Extension is not filtered here, preserving the
+        // historical interface/*.txt → Sprites match; `.gfx`/`.gui` files get
+        // their pass below.
+        macro_rules! classify_standard {
+            ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
+                $(
+                    let dirs: &[&str] = $dirs;
+                    let excluded: &[&str] = $exclude;
+                    if dirs.iter().any(|dir| lower.contains(&format!("/{dir}/")))
+                        && !excluded.iter().any(|ex| lower.contains(*ex))
+                    {
+                        cats.push(FileCategory::$category);
+                    }
+                )*
+            };
+        }
+        crate::standard_scanners!(classify_standard);
 
         cats.push(FileCategory::Variables);
     }
@@ -602,9 +494,28 @@ pub(crate) fn classify_file(path: &str, definitions_file: &str) -> Vec<FileCateg
         cats.push(FileCategory::Defines);
     }
 
-    if lower.ends_with(".gfx") && lower.contains("/interface/") {
-        cats.push(FileCategory::Sprites);
+    // Standard scanner files whose definitions live outside `.txt` (`.gfx` /
+    // `.gui` in `interface/`): generated from the descriptor table, filtered
+    // by the row's non-`txt` extensions. Covers `.gui` sprite refreshes and
+    // `.gfx` color codes, which the hand-written branches missed.
+    macro_rules! classify_standard_ext {
+        ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
+            $(
+                let exts: &[&str] = $exts;
+                let dirs: &[&str] = $dirs;
+                let excluded: &[&str] = $exclude;
+                if exts
+                    .iter()
+                    .any(|ext| *ext != "txt" && lower.ends_with(&format!(".{ext}")))
+                    && dirs.iter().any(|dir| lower.contains(&format!("/{dir}/")))
+                    && !excluded.iter().any(|ex| lower.contains(*ex))
+                {
+                    cats.push(FileCategory::$category);
+                }
+            )*
+        };
     }
+    crate::standard_scanners!(classify_standard_ext);
 
     cats
 }
@@ -630,18 +541,21 @@ pub(crate) fn dependency_affected_prefixes(
 
     let mut affected: Vec<&str> = Vec::new();
 
-    // ── Specialists: changes to these directories only affect specific categories ──
-    if lower.contains("/common/units/") {
-        // Unit type definitions consumed by OOB regiment validation
-        affected.push("/history/units/");
+    // Standard 1:1 scanner families — descriptor-driven affected prefixes:
+    // each row's directories map to the prefixes its edits invalidate.
+    macro_rules! affected_standard {
+        ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
+            $(
+                let dirs: &[&str] = $dirs;
+                let prefixes: &[&str] = $affected;
+                if dirs.iter().any(|dir| lower.contains(&format!("/{dir}/"))) {
+                    affected.extend_from_slice(prefixes);
+                }
+            )*
+        };
     }
-    if lower.contains("/interface/") {
-        // Sprite/GFX definitions consumed by idea sprite, event picture, portrait
-        // (portrait pools live at top-level portraits/, not gfx/portraits)
-        affected.push("/common/ideas/");
-        affected.push("/events/");
-        affected.push("/portraits/");
-    }
+    crate::standard_scanners!(affected_standard);
+
     if lower.contains("/events/") {
         // Event definitions and namespaces consumed by cross-event references
         affected.push("/events/");
@@ -653,21 +567,6 @@ pub(crate) fn dependency_affected_prefixes(
         // Scripted entities referenced by events and decisions
         affected.push("/events/");
         affected.push("/common/decisions/");
-    }
-    if lower.contains("/common/decisions/") {
-        affected.push("/common/decisions/");
-    }
-    if lower.contains("/common/national_focus/") || lower.contains("/common/continuous_focus/") {
-        // Focus definitions consumed by focus-tree validation (both engine dirs)
-        affected.push("/common/national_focus/");
-        affected.push("/common/continuous_focus/");
-    }
-    if lower.contains("/common/ideas/") {
-        // Ideas reference other ideas (categories, picture sprites)
-        affected.push("/common/ideas/");
-    }
-    if lower.contains("/common/characters/") {
-        affected.push("/common/characters/");
     }
     if lower.contains("/history/units/") {
         // OOB templates reference other templates
@@ -684,19 +583,12 @@ pub(crate) fn dependency_affected_prefixes(
         affected.push("/common/countries/");
         affected.push("/history/countries/");
     }
-    if lower.contains("/common/abilities/") {
-        affected.push("/common/abilities/");
-    }
     // Registries consumed by rules in OTHER directories — an edit here must
     // re-validate those documents, or their diagnostics stay stale until the
     // file is touched.
     if lower.contains("/common/country_tag_aliases/") {
         // country_tags.rs resolves aliases when checking tags
         affected.push("/common/country_tags/");
-    }
-    if lower.contains("/common/resources/") || lower.contains("/common/state_category/") {
-        // state_definitions.rs validates `resources` and `state_category`
-        affected.push("/history/states/");
     }
     if lower.contains("/history/states/") {
         // Tier-0 map cross-checks (HOM2003 province-in-two-states) read
@@ -720,33 +612,9 @@ pub(crate) fn dependency_affected_prefixes(
         // scan_technology_tags -> "common/technology_tags".
         affected.push("/common/technologies/");
     }
-    if lower.contains("/common/operation_phases/") || lower.contains("/common/operation_tokens/") {
-        // Operation definitions reference phase and token ids — a change to
-        // either registry must re-validate open operation documents.
-        affected.push("/common/operations/");
-    }
-    if lower.contains("/common/technologies/") {
-        // Techs reference sibling techs cross-file (leads_to_tech, xor,
-        // dependencies) via tech_dep_graph. Mirrors
-        // scan_technologies -> "common/technologies".
-        affected.push("/common/technologies/");
-    }
     if lower.ends_with("/map/continent.txt") {
         // ai_areas.rs validates continent names
         affected.push("/common/ai_areas/");
-    }
-    if lower.contains("/common/ai_areas/") {
-        affected.push("/common/ai_areas/");
-    }
-    if lower.contains("/common/ai_strategy_plans/") {
-        affected.push("/common/ai_strategy_plans/");
-    }
-    if lower.contains("/common/bop/") {
-        affected.push("/common/bop/");
-    }
-    if lower.contains("/common/terrain/") {
-        affected.push("/common/terrain/");
-        affected.push("/map/");
     }
     if lower.contains("/map/") {
         affected.push("/map/");
@@ -784,6 +652,7 @@ pub(crate) enum FileCategory {
     Continents,
     TagAliases,
     Abilities,
+    AceModifiers,
     AiStrategyPlans,
     AiAreas,
     Defines,
@@ -809,6 +678,7 @@ pub(crate) enum FileCategory {
     Operations,
     OperationPhases,
     OperationTokens,
+    ColorCodes,
 }
 
 impl FileCategory {
@@ -837,6 +707,7 @@ impl FileCategory {
             FileCategory::Continents => "Continents",
             FileCategory::TagAliases => "TagAliases",
             FileCategory::Abilities => "Abilities",
+            FileCategory::AceModifiers => "AceModifiers",
             FileCategory::AiStrategyPlans => "AiStrategyPlans",
             FileCategory::AiAreas => "AiAreas",
             FileCategory::Defines => "Defines",
@@ -862,6 +733,7 @@ impl FileCategory {
             FileCategory::Operations => "Operations",
             FileCategory::OperationPhases => "OperationPhases",
             FileCategory::OperationTokens => "OperationTokens",
+            FileCategory::ColorCodes => "ColorCodes",
         }
     }
 }
@@ -945,6 +817,63 @@ fn update_from_ast(
     script: &ast::Script,
     category: FileCategory,
 ) {
+    // Standard 1:1 scanner families — generated from the descriptor table:
+    // each row extracts into a fresh map and replaces its own path via
+    // retain_path!. `technology_scanner` is skipped and updated by
+    // `update_technologies` below (it must scrub/rebuild tech_dep_graph edges).
+    macro_rules! standard_update_entry {
+        (technology_scanner, $extract:ident, $path_style:ident, $field:ident, $category:ident) => {};
+        ($module:ident, $extract:ident, str, $field:ident, $category:ident) => {
+            if category == FileCategory::$category {
+                let mut new_entries = HashMap::new();
+                crate::scanner::$module::$extract(
+                    &script.entries,
+                    &script.source,
+                    path_str,
+                    &mut new_entries,
+                );
+                paste::paste! {
+                    retain_path!(
+                        scanner_data.$field,
+                        scanner_data.[<$field _file_index>],
+                        path_str,
+                        new_entries
+                    );
+                }
+                return;
+            }
+        };
+        ($module:ident, $extract:ident, path, $field:ident, $category:ident) => {
+            if category == FileCategory::$category {
+                let mut new_entries = HashMap::new();
+                let path = Path::new(path_str);
+                crate::scanner::$module::$extract(
+                    &script.entries,
+                    &script.source,
+                    path,
+                    &mut new_entries,
+                );
+                paste::paste! {
+                    retain_path!(
+                        scanner_data.$field,
+                        scanner_data.[<$field _file_index>],
+                        path_str,
+                        new_entries
+                    );
+                }
+                return;
+            }
+        };
+    }
+    macro_rules! standard_update {
+        ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
+            $(
+                standard_update_entry!($module, $extract, $path_style, $field, $category);
+            )*
+        };
+    }
+    crate::standard_scanners!(standard_update);
+
     match category {
         FileCategory::Events => update_events(scanner_data, path_str, script),
         FileCategory::ScriptedTriggers => {
@@ -952,7 +881,6 @@ fn update_from_ast(
         }
         FileCategory::ScriptedEffects => update_scripted(scanner_data, "effects", path_str, script),
         FileCategory::ScriptedLocalisation => update_scripted_locs(scanner_data, path_str, script),
-        FileCategory::Achievements => update_achievements(scanner_data, path_str, script),
         FileCategory::Modifiers => update_modifiers(scanner_data, path_str, script),
         FileCategory::Ideologies => update_ideologies(scanner_data, path_str, script),
         FileCategory::UnitLeaderTraits => {
@@ -962,45 +890,26 @@ fn update_from_ast(
             update_traits(scanner_data, "Country Leader Trait", path_str, script)
         }
         FileCategory::Traits => update_traits(scanner_data, "Trait", path_str, script),
-        FileCategory::Ideas => update_ideas(scanner_data, path_str, script),
-        FileCategory::Characters => update_characters(scanner_data, path_str, script),
-        FileCategory::Buildings => update_buildings(scanner_data, path_str, script),
-        FileCategory::Resources => update_resources(scanner_data, path_str, script),
-        FileCategory::StateCategories => update_state_categories(scanner_data, path_str, script),
-        FileCategory::Continents => update_continents(scanner_data, path_str, script),
-        FileCategory::TagAliases => update_tag_aliases(scanner_data, path_str, script),
-        FileCategory::Abilities => update_abilities(scanner_data, path_str, script),
-        FileCategory::AiStrategyPlans => update_ai_strategy_plans(scanner_data, path_str, script),
-        FileCategory::AiAreas => update_ai_areas(scanner_data, path_str, script),
         FileCategory::Variables => update_variables(scanner_data, path_str, script),
         FileCategory::MusicAssets => update_music_asset(scanner_data, path_str, script),
         FileCategory::Sounds => update_sounds(scanner_data, path_str, script),
-        FileCategory::Portraits => update_portraits(scanner_data, path_str, script),
-        FileCategory::Sprites => update_sprites(scanner_data, path_str, script),
         FileCategory::StrategicRegions => update_strategic_regions(scanner_data, path_str, script),
         FileCategory::States => update_states(scanner_data, path_str, script),
-        FileCategory::Provinces => {
-            // Line-data csv: no AST exists; refreshed from raw content by
-            // `update_provinces_csv`. Reaching here means a caller bug.
-        }
-        FileCategory::Terrains => update_terrains(scanner_data, path_str, script),
-        FileCategory::BalanceOfPower => update_balance_of_powers(scanner_data, path_str, script),
+        FileCategory::Continents => update_continents(scanner_data, path_str, script),
+        FileCategory::TagAliases => update_tag_aliases(scanner_data, path_str, script),
+        FileCategory::Technologies => update_technologies(scanner_data, path_str, script),
+        FileCategory::TechnologyTags => update_technology_tags(scanner_data, path_str, script),
         FileCategory::Oob => update_oobs(scanner_data, path_str, script),
-        FileCategory::Units => update_units(scanner_data, path_str, script),
-        FileCategory::Equipments => update_equipments(scanner_data, path_str, script),
-        FileCategory::Focuses => update_focuses(scanner_data, path_str, script),
-        FileCategory::Decisions => update_decisions(scanner_data, path_str, script),
         FileCategory::DecisionCategories => {
             update_decision_categories(scanner_data, path_str, script)
         }
-        FileCategory::Technologies => update_technologies(scanner_data, path_str, script),
-        FileCategory::TechnologyTags => update_technology_tags(scanner_data, path_str, script),
-        FileCategory::Operations => update_operations(scanner_data, path_str, script),
-        FileCategory::OperationPhases => update_operation_phases(scanner_data, path_str, script),
-        FileCategory::OperationTokens => update_operation_tokens(scanner_data, path_str, script),
         FileCategory::Localization | FileCategory::Defines | FileCategory::Countries => {
             // Handled directly in update_scanner_data_for_file, unreachable here
         }
+        // Standard categories were dispatched by the generated table above.
+        // Provinces never reach here (raw-text csv). A category that is neither
+        // standard nor listed above has no AST updater yet.
+        _ => {}
     }
 }
 
@@ -1179,23 +1088,6 @@ fn update_scripted_locs(scanner_data: &ScannerData, path_str: &str, script: &ast
     );
 }
 
-fn update_achievements(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    achievement_scanner::find_achievements_in_entries(
-        &script.entries,
-        &script.source,
-        path_str,
-        &mut new_entries,
-    );
-
-    retain_path!(
-        scanner_data.achievements,
-        scanner_data.achievements_file_index,
-        path_str,
-        new_entries
-    );
-}
-
 fn update_modifiers(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
     let mut new_entries = HashMap::new();
     for entry_ast in script.entries.iter() {
@@ -1304,101 +1196,6 @@ fn update_traits(
     );
 }
 
-fn update_ideas(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    idea_scanner::find_ideas_in_entries(
-        &script.entries,
-        &script.source,
-        path_str,
-        &mut new_entries,
-    );
-
-    retain_path!(
-        scanner_data.ideas,
-        scanner_data.ideas_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_characters(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    character_scanner::find_characters_in_entries(
-        &script.entries,
-        &script.source,
-        path_str,
-        &mut new_entries,
-    );
-
-    retain_path!(
-        scanner_data.characters,
-        scanner_data.characters_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_buildings(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    let path = Path::new(path_str);
-    building_scanner::extract_buildings(&script.entries, &script.source, path, &mut new_entries);
-
-    retain_path!(
-        scanner_data.buildings,
-        scanner_data.buildings_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_equipments(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    crate::scanner::equipment_scanner::find_equipments_in_entries(
-        &script.entries,
-        &script.source,
-        path_str,
-        &mut new_entries,
-    );
-
-    retain_path!(
-        scanner_data.equipments,
-        scanner_data.equipments_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_resources(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    let path = Path::new(path_str);
-    resource_scanner::extract_resources(&script.entries, &script.source, path, &mut new_entries);
-
-    retain_path!(
-        scanner_data.resources,
-        scanner_data.resources_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_state_categories(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    let path = Path::new(path_str);
-    state_category_scanner::extract_categories(
-        &script.entries,
-        &script.source,
-        path,
-        &mut new_entries,
-    );
-
-    retain_path!(
-        scanner_data.state_categories,
-        scanner_data.state_categories_file_index,
-        path_str,
-        new_entries
-    );
-}
-
 fn update_continents(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
     let mut new_entries = HashMap::new();
     let path = Path::new(path_str);
@@ -1484,119 +1281,6 @@ fn update_technology_tags(scanner_data: &ScannerData, path_str: &str, script: &a
     retain_path!(
         scanner_data.technology_tags,
         scanner_data.technology_tags_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_abilities(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    ability_scanner::find_abilities_in_entries(
-        &script.entries,
-        &script.source,
-        path_str,
-        &mut new_entries,
-    );
-
-    retain_path!(
-        scanner_data.abilities,
-        scanner_data.abilities_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_operations(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    operation_scanner::find_operations_in_entries(
-        &script.entries,
-        &script.source,
-        path_str,
-        &mut new_entries,
-    );
-    retain_path!(
-        scanner_data.operations,
-        scanner_data.operations_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_operation_phases(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    operation_phase_scanner::find_operation_phases_in_entries(
-        &script.entries,
-        &script.source,
-        path_str,
-        &mut new_entries,
-    );
-    retain_path!(
-        scanner_data.operation_phases,
-        scanner_data.operation_phases_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_operation_tokens(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    operation_token_scanner::find_operation_tokens_in_entries(
-        &script.entries,
-        &script.source,
-        path_str,
-        &mut new_entries,
-    );
-    retain_path!(
-        scanner_data.operation_tokens,
-        scanner_data.operation_tokens_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_ai_strategy_plans(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    let path = Path::new(path_str);
-    ai_strategy_plan_scanner::extract_plans(
-        &script.entries,
-        &script.source,
-        path,
-        &mut new_entries,
-    );
-
-    retain_path!(
-        scanner_data.ai_strategy_plans,
-        scanner_data.ai_strategy_plans_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_ai_areas(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    let path = Path::new(path_str);
-    ai_area_scanner::extract_areas(&script.entries, &script.source, path, &mut new_entries);
-
-    retain_path!(
-        scanner_data.ai_areas,
-        scanner_data.ai_areas_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_focuses(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    focus_scanner::find_focuses_in_entries(
-        &script.entries,
-        &script.source,
-        path_str,
-        &mut new_entries,
-    );
-
-    retain_path!(
-        scanner_data.focuses,
-        scanner_data.focuses_file_index,
         path_str,
         new_entries
     );
@@ -1859,36 +1543,6 @@ fn update_sounds(scanner_data: &ScannerData, path_str: &str, script: &ast::Scrip
     );
 }
 
-fn update_portraits(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    let path = Path::new(path_str);
-    portrait_scanner::extract_portraits(&script.entries, &script.source, path, &mut new_entries);
-
-    retain_path!(
-        scanner_data.portraits,
-        scanner_data.portraits_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_sprites(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    sprite_scanner::find_sprites_in_entries(
-        &script.entries,
-        &script.source,
-        path_str,
-        &mut new_entries,
-    );
-
-    retain_path!(
-        scanner_data.sprites,
-        scanner_data.sprites_file_index,
-        path_str,
-        new_entries
-    );
-}
-
 fn update_strategic_regions(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
     let mut new_entries: HashMap<u32, strategic_region_scanner::StrategicRegion> = HashMap::new();
     strategic_region_scanner::extract_strategic_region(
@@ -1984,40 +1638,6 @@ fn update_provinces_csv(scanner_data: &ScannerData, path_str: &str, content: &st
         .insert(index_key(path_str), file_keys);
 }
 
-fn update_terrains(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = HashMap::new();
-    terrain_scanner::extract_terrain_categories(
-        &script.entries,
-        &script.source,
-        Path::new(path_str),
-        &mut new_entries,
-    );
-
-    retain_path!(
-        scanner_data.terrain_categories,
-        scanner_data.terrain_categories_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_balance_of_powers(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = std::collections::HashMap::new();
-    bop_scanner::extract_balance_of_powers(
-        &script.entries,
-        &script.source,
-        path_str,
-        &mut new_entries,
-    );
-
-    retain_path!(
-        scanner_data.balance_of_powers,
-        scanner_data.balance_of_powers_file_index,
-        path_str,
-        new_entries
-    );
-}
-
 fn update_oobs(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
     let mut result = oob_scanner::OobScanResult {
         division_templates: std::collections::HashMap::new(),
@@ -2036,33 +1656,6 @@ fn update_oobs(scanner_data: &ScannerData, path_str: &str, script: &ast::Script)
         scanner_data.oob_fleets_file_index,
         path_str,
         result.fleets
-    );
-}
-
-fn update_units(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = std::collections::HashMap::new();
-    unit_scanner::extract_unit_types(&script.entries, &script.source, path_str, &mut new_entries);
-    retain_path!(
-        scanner_data.unit_types,
-        scanner_data.unit_types_file_index,
-        path_str,
-        new_entries
-    );
-}
-
-fn update_decisions(scanner_data: &ScannerData, path_str: &str, script: &ast::Script) {
-    let mut new_entries = std::collections::HashMap::new();
-    crate::scanner::decision_scanner::find_decisions_in_entries(
-        &script.entries,
-        &script.source,
-        path_str,
-        &mut new_entries,
-    );
-    retain_path!(
-        scanner_data.decisions,
-        scanner_data.decisions_file_index,
-        path_str,
-        new_entries
     );
 }
 
@@ -2164,6 +1757,37 @@ pub fn remove_path_from_scanner_data(
     let categories = classify_file(path_str, definitions_file);
 
     for category in categories {
+        // Standard 1:1 scanner families — generated from the descriptor table:
+        // plain reverse-index removal per row. `technology_scanner` is skipped
+        // and stays in the manual match below (it also scrubs tech_dep_graph
+        // edges).
+        let mut removed_standard = false;
+        {
+            macro_rules! standard_remove_entry {
+                (technology_scanner, $field:ident, $category:ident) => {};
+                ($module:ident, $field:ident, $category:ident) => {
+                    paste::paste! {
+                        if category == FileCategory::$category {
+                            remove_path!(
+                                scanner_data.$field,
+                                scanner_data.[<$field _file_index>],
+                                path_str
+                            );
+                            removed_standard = true;
+                        }
+                    }
+                };
+            }
+            macro_rules! standard_remove {
+                ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
+                    $( standard_remove_entry!($module, $field, $category); )*
+                };
+            }
+            crate::standard_scanners!(standard_remove);
+        }
+        if removed_standard {
+            continue;
+        }
         match category {
             FileCategory::Localization => {
                 remove_path!(
@@ -2217,13 +1841,6 @@ pub fn remove_path_from_scanner_data(
                     path_str
                 );
             }
-            FileCategory::Achievements => {
-                remove_path!(
-                    scanner_data.achievements,
-                    scanner_data.achievements_file_index,
-                    path_str
-                );
-            }
             FileCategory::Modifiers => {
                 remove_path!(
                     scanner_data.custom_modifiers,
@@ -2273,44 +1890,6 @@ pub fn remove_path_from_scanner_data(
                     path_str
                 );
             }
-            FileCategory::Ideas => {
-                remove_path!(scanner_data.ideas, scanner_data.ideas_file_index, path_str);
-            }
-            FileCategory::Characters => {
-                remove_path!(
-                    scanner_data.characters,
-                    scanner_data.characters_file_index,
-                    path_str
-                );
-            }
-            FileCategory::Buildings => {
-                remove_path!(
-                    scanner_data.buildings,
-                    scanner_data.buildings_file_index,
-                    path_str
-                );
-            }
-            FileCategory::Resources => {
-                remove_path!(
-                    scanner_data.resources,
-                    scanner_data.resources_file_index,
-                    path_str
-                );
-            }
-            FileCategory::Equipments => {
-                remove_path!(
-                    scanner_data.equipments,
-                    scanner_data.equipments_file_index,
-                    path_str
-                );
-            }
-            FileCategory::StateCategories => {
-                remove_path!(
-                    scanner_data.state_categories,
-                    scanner_data.state_categories_file_index,
-                    path_str
-                );
-            }
             FileCategory::Continents => {
                 remove_path!(
                     scanner_data.continents,
@@ -2322,48 +1901,6 @@ pub fn remove_path_from_scanner_data(
                 remove_path!(
                     scanner_data.tag_aliases,
                     scanner_data.tag_aliases_file_index,
-                    path_str
-                );
-            }
-            FileCategory::Abilities => {
-                remove_path!(
-                    scanner_data.abilities,
-                    scanner_data.abilities_file_index,
-                    path_str
-                );
-            }
-            FileCategory::Operations => {
-                remove_path!(
-                    scanner_data.operations,
-                    scanner_data.operations_file_index,
-                    path_str
-                );
-            }
-            FileCategory::OperationPhases => {
-                remove_path!(
-                    scanner_data.operation_phases,
-                    scanner_data.operation_phases_file_index,
-                    path_str
-                );
-            }
-            FileCategory::OperationTokens => {
-                remove_path!(
-                    scanner_data.operation_tokens,
-                    scanner_data.operation_tokens_file_index,
-                    path_str
-                );
-            }
-            FileCategory::AiStrategyPlans => {
-                remove_path!(
-                    scanner_data.ai_strategy_plans,
-                    scanner_data.ai_strategy_plans_file_index,
-                    path_str
-                );
-            }
-            FileCategory::AiAreas => {
-                remove_path!(
-                    scanner_data.ai_areas,
-                    scanner_data.ai_areas_file_index,
                     path_str
                 );
             }
@@ -2433,20 +1970,6 @@ pub fn remove_path_from_scanner_data(
                     path_str
                 );
             }
-            FileCategory::Portraits => {
-                remove_path!(
-                    scanner_data.portraits,
-                    scanner_data.portraits_file_index,
-                    path_str
-                );
-            }
-            FileCategory::Sprites => {
-                remove_path!(
-                    scanner_data.sprites,
-                    scanner_data.sprites_file_index,
-                    path_str
-                );
-            }
             FileCategory::StrategicRegions => {
                 let p: &str = path_str;
                 if let Some((_, old_keys)) = scanner_data
@@ -2490,27 +2013,6 @@ pub fn remove_path_from_scanner_data(
                         .retain(|_, v| !path_matches(v.path(), &p_owned));
                 }
             }
-            FileCategory::Terrains => {
-                remove_path!(
-                    scanner_data.terrain_categories,
-                    scanner_data.terrain_categories_file_index,
-                    path_str
-                );
-            }
-            FileCategory::BalanceOfPower => {
-                remove_path!(
-                    scanner_data.balance_of_powers,
-                    scanner_data.balance_of_powers_file_index,
-                    path_str
-                );
-            }
-            FileCategory::Focuses => {
-                remove_path!(
-                    scanner_data.focuses,
-                    scanner_data.focuses_file_index,
-                    path_str
-                );
-            }
             FileCategory::Oob => {
                 remove_path!(
                     scanner_data.oob_division_templates,
@@ -2520,20 +2022,6 @@ pub fn remove_path_from_scanner_data(
                 remove_path!(
                     scanner_data.oob_fleets,
                     scanner_data.oob_fleets_file_index,
-                    path_str
-                );
-            }
-            FileCategory::Units => {
-                remove_path!(
-                    scanner_data.unit_types,
-                    scanner_data.unit_types_file_index,
-                    path_str
-                );
-            }
-            FileCategory::Decisions => {
-                remove_path!(
-                    scanner_data.decisions,
-                    scanner_data.decisions_file_index,
                     path_str
                 );
             }
@@ -2571,6 +2059,7 @@ pub fn remove_path_from_scanner_data(
                 // For now, log a message and leave as-is.
                 // TODO: implement proper defines removal if needed
             }
+            _ => {}
         }
     }
 }
@@ -3065,7 +2554,7 @@ mod tests {
              }\n",
         )
         .0;
-        update_focuses(&data, path, &script);
+        update_scanner_data_from_ast(&data, path, &script, "definition.csv");
         assert!(
             data.focuses.contains_key("DEN_continuous_focus"),
             "nested focus inside continuous_focus_palette must be extracted"

@@ -225,7 +225,7 @@ impl<'a> EntityLookup<'a> {
 
         // Standard scanners (generated from the descriptor table)
         macro_rules! std_lookup_get {
-            ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+            ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
                 $(
                     if let Some(entity) = self.data.$field.get(key) {
                         results.push(EntityLocation {
@@ -465,7 +465,7 @@ impl<'a> EntityLookup<'a> {
 
         // Standard scanners (generated from the descriptor table)
         macro_rules! std_check_entity {
-            ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+            ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
                 $(
                     // Reverse per-path index (`<field>_file_index`: path → declared
                     // names) so we only iterate the entities declared in THIS file,
@@ -563,7 +563,7 @@ impl<'a> EntityLookup<'a> {
 
         // Standard scanners (generated from the descriptor table)
         macro_rules! std_collect_names {
-            ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+            ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
                 $(
                     for entry in self.data.$field.iter() {
                         names.insert(entry.key().to_string(), EntityKind::$kind);

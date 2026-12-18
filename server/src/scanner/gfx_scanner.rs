@@ -11,48 +11,68 @@ pub struct ColorCode {
     pub range: ast::Range,
 }
 
+/// The `textcolors = { symbol = { r g b } }` entry syntax.
+static TEXTCOLOR_ENTRY: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    regex::Regex::new(r#""?(.)"?\s*=\s*\{\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})\s*\}"#).unwrap()
+});
+
 pub fn scan_color_code_files<F>(files: &[PathBuf], filter: &F) -> HashMap<String, ColorCode>
 where
     F: Fn(&Path) -> bool,
 {
     let mut codes = HashMap::new();
-    let re_entry =
-        regex::Regex::new(r#""?(.)"?\s*=\s*\{\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})\s*\}"#).unwrap();
-
     crate::utils::fs_util::parse_winning_files(files, filter, |path, content| {
         let path_str = path.to_string_lossy().to_string();
-        for (_start, block) in find_textcolors_blocks(&content) {
-            for cap in re_entry.captures_iter(&block) {
-                let symbol = cap[1].to_string();
-                let r: u8 = cap[2].parse().unwrap_or(0);
-                let g: u8 = cap[3].parse().unwrap_or(0);
-                let b: u8 = cap[4].parse().unwrap_or(0);
-
-                let line = block[..cap.get(0).unwrap().start()].matches('\n').count() as u32;
-                let col = block[..cap.get(0).unwrap().start()]
-                    .rfind('\n')
-                    .map(|i| cap.get(0).unwrap().start() - i - 1)
-                    .unwrap_or(cap.get(0).unwrap().start());
-
-                codes.insert(
-                    symbol.clone(),
-                    ColorCode {
-                        symbol,
-                        rgb: (r, g, b),
-                        path: path_str.clone().into(),
-                        range: ast::Range {
-                            start_line: _start + line,
-                            start_col: col as u32,
-                            end_line: _start + line,
-                            end_col: col as u32 + cap.get(0).unwrap().len() as u32,
-                        },
-                    },
-                );
-            }
-        }
+        extract_color_codes(&content, &path_str, &mut codes);
     });
-
     codes
+}
+
+/// Extract `textcolors` entries from one file's source into `out`. Shared by
+/// the blocking scanner and `find_color_codes_in_entries` (the incremental
+/// AST-update entry point), so both observe identical symbols and ranges.
+fn extract_color_codes(source: &str, file_path: &str, out: &mut HashMap<String, ColorCode>) {
+    for (start, block) in find_textcolors_blocks(source) {
+        for cap in TEXTCOLOR_ENTRY.captures_iter(&block) {
+            let symbol = cap[1].to_string();
+            let r: u8 = cap[2].parse().unwrap_or(0);
+            let g: u8 = cap[3].parse().unwrap_or(0);
+            let b: u8 = cap[4].parse().unwrap_or(0);
+
+            let line = block[..cap.get(0).unwrap().start()].matches('\n').count() as u32;
+            let col = block[..cap.get(0).unwrap().start()]
+                .rfind('\n')
+                .map(|i| cap.get(0).unwrap().start() - i - 1)
+                .unwrap_or(cap.get(0).unwrap().start());
+
+            out.insert(
+                symbol.clone(),
+                ColorCode {
+                    symbol,
+                    rgb: (r, g, b),
+                    path: file_path.into(),
+                    range: ast::Range {
+                        start_line: start + line,
+                        start_col: col as u32,
+                        end_line: start + line,
+                        end_col: col as u32 + cap.get(0).unwrap().len() as u32,
+                    },
+                },
+            );
+        }
+    }
+}
+
+/// Incremental-update entry point (standard `find_*_in_entries` shape): color
+/// codes are text-extracted from the file source — `textcolors` blocks are not
+/// AST nodes — so `_entries` is unused.
+pub(crate) fn find_color_codes_in_entries(
+    _entries: &[ast::Entry],
+    source: &str,
+    file_path: &str,
+    out: &mut HashMap<String, ColorCode>,
+) {
+    extract_color_codes(source, file_path, out);
 }
 
 fn find_textcolors_blocks(content: &str) -> Vec<(u32, String)> {

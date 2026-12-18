@@ -142,7 +142,7 @@ fn test_standard_scanner_count() {
     let mut count = 0usize;
 
     macro_rules! counter {
-        ($(($mod:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+        ($(($mod:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
             $(
                 let _ = stringify!($mod);
                 count += 1;
@@ -167,7 +167,7 @@ fn test_standard_scanner_count() {
 #[test]
 fn test_standard_scanner_dir_paths() {
     macro_rules! dir_check {
-        ($(($mod:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+        ($(($mod:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
             $(
                 match stringify!($mod) {
                     "bop_scanner" => assert_eq!(
@@ -530,6 +530,61 @@ fn test_incremental_updates_for_late_wired_registries() {
             c.name
         );
     }
+}
+
+/// Descriptor v2: `AceModifiers` and `ColorCodes` have dedicated FileCategories
+/// and a generated incremental add/edit/delete lifecycle. Previously aces
+/// classified only to Variables and color codes to nothing, so edits never
+/// refreshed their registries.
+#[test]
+fn test_incremental_updates_for_aces_and_color_codes() {
+    use crate::scanner::incremental_scanner::{
+        remove_path_from_scanner_data, update_scanner_data_for_file,
+    };
+
+    let data = ScannerData::new();
+    let ace_path = "/mod/common/aces/00_aces.txt";
+    update_scanner_data_for_file(
+        &data,
+        ace_path,
+        "modifiers = { alpha_ace = { } }\n",
+        "definition.csv",
+    );
+    assert!(data.ace_modifiers.contains_key("alpha_ace"));
+    update_scanner_data_for_file(
+        &data,
+        ace_path,
+        "modifiers = { beta_ace = { } }\n",
+        "definition.csv",
+    );
+    assert!(data.ace_modifiers.contains_key("beta_ace"));
+    assert!(!data.ace_modifiers.contains_key("alpha_ace"));
+    assert_eq!(data.ace_modifiers.len(), 1);
+    remove_path_from_scanner_data(&data, ace_path, "definition.csv");
+    assert_eq!(data.ace_modifiers.len(), 0);
+
+    let gfx_path = "/mod/interface/00_colors.gfx";
+    update_scanner_data_for_file(
+        &data,
+        gfx_path,
+        "textcolors = {\n R = { 255 0 0 }\n}\n",
+        "definition.csv",
+    );
+    assert_eq!(
+        data.color_codes.get("R").map(|c| c.resolve().rgb),
+        Some((255, 0, 0))
+    );
+    update_scanner_data_for_file(
+        &data,
+        gfx_path,
+        "textcolors = {\n G = { 0 255 0 }\n}\n",
+        "definition.csv",
+    );
+    assert!(data.color_codes.contains_key("G"));
+    assert!(!data.color_codes.contains_key("R"));
+    assert_eq!(data.color_codes.len(), 1);
+    remove_path_from_scanner_data(&data, gfx_path, "definition.csv");
+    assert_eq!(data.color_codes.len(), 0);
 }
 
 /// `update_scanner_data_from_ast` reports whether it touched any registry.

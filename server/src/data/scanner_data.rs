@@ -64,7 +64,7 @@ macro_rules! scanner_vec_field {
 /// and the per-map file-index rebuild. `ScannerData` derefs to it, so
 /// `data.abilities` / `data.abilities_file_index` stay plain field accesses.
 macro_rules! define_standard_scanner_fields {
-    ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+    ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
         paste::paste! {
             pub(crate) struct StandardScannerFields {
                 $(

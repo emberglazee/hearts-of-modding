@@ -104,7 +104,7 @@ server/src/
 │   ├── mod.rs            # Registry — re-exports all scanner modules
 │   ├── registry.rs       # `standard_scanners!` descriptor table (23 1:1 scanners: dirs, exts, scan fn, log) — generates ScannerData fields, lookup arms, HasPath, orchestrator batch
 │   ├── orchestrator.rs   # Orchestrates all scans + load_assets
-│   ├── incremental_scanner.rs # Partial rescans for changed files + remove_path (incl. DecisionCategories, event/tech dep-graph cleanup)
+│   ├── incremental_scanner.rs # Partial rescans (descriptor-generated classify/update/remove/affected for standard 1:1 scanners) + special families (events/tech dep graphs, ideology tuples, decision categories)
 │   ├── file_overlay.rs   # FileOverlay VFS — file-level override for script scanning
 │   ├── event_dep_graph.rs # Event call-graph (forward + reverse edges)
 │   ├── tech_dep_graph.rs # Technology prerequisite graph

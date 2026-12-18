@@ -148,7 +148,12 @@ impl Backend {
                 $dirs:expr,
                 $exts:expr,
                 $scan:ident,
-                $msg:literal
+                $msg:literal,
+                $category:ident,
+                $extract:ident,
+                $path_style:ident,
+                $affected:expr,
+                $exclude:expr
             ) => {
                 $scans.push(standard_scan_future!(
                     $self, $overlay, $module, $ty, $kind, $field, $dirs, $exts, $scan, $msg
@@ -156,10 +161,11 @@ impl Backend {
             };
         }
         macro_rules! push_scan {
-            ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal)),* $(,)?) => {
+            ($(($module:ident, $ty:ident, $kind:ident, $field:ident, $dirs:expr, $exts:expr, $scan:ident, $msg:literal, $category:ident, $extract:ident, $path_style:ident, $affected:expr, $exclude:expr)),* $(,)?) => {
                 $(
                     push_one_standard_scan!(
-                        scans, self, overlay, $module, $ty, $kind, $field, $dirs, $exts, $scan, $msg
+                        scans, self, overlay, $module, $ty, $kind, $field, $dirs, $exts, $scan, $msg,
+                        $category, $extract, $path_style, $affected, $exclude
                     );
                 )*
             };
