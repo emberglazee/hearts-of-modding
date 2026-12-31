@@ -38,7 +38,7 @@ Client helpers in `package.json`: `npm run cargo:test`, `cargo:check`, `cargo:fm
 
 **Toolchain:** Rust 2024 edition; `rust-toolchain.toml` pins **1.99.0** (rustfmt + clippy) and CI's `dtolnay/rust-toolchain@1.99.0` refs (4 in `.github/workflows/server-build.yml`) must be bumped together. `server/Cargo.toml` `rust-version = "1.95"` is the floor forced by `sysinfo`. Node >= 20.19 (CI uses Node 24).
 
-**CLI analysis (`server/src/cli_analyze.rs`):** `hom-lsp analyze <file>` (or a bare `<file>`) drives the same `Backend` over an in-process socket — same scanners, rules and diagnostics payload as the editor, no JSON-RPC framing and no client handshake. Exit codes: 0 clean, 1 diagnostics found, 2 could not analyse. Always pass `--workspace <mod root>` when analysing a copy outside the mod tree (otherwise every entity/tag/idea resolves as unknown); keep the `--workspace` directory small — with no `--workspace` the analysed file's parent becomes the scan root.
+**CLI analysis (`server/src/cli_analyze.rs`):** `hom-lsp analyze <file>` (or a bare `<file>`) drives the same `Backend` over an in-process socket — same scanners, rules and diagnostics payload as the editor, no JSON-RPC framing and no client handshake. Exit codes: 0 clean, 1 diagnostics found, 2 could not analyse. Diagnostic filters: `--min-severity`, `--fail-on <severity>`, `--ignore-code <code>` (repeatable), `--baseline <file>`, `--write-baseline <file>` (FNV-1a fingerprints of `relpath|line|code|message`). Other subcommands: `hom-lsp explain <CODE>` (description from `data/diagnostic_explanations.rs`), `hom-lsp errlog [<log>] [--json] [--top N]` (`cli_errlog.rs`), `hom-lsp loc-report <mod-root> [--json]` and `hom-lsp loc-sync <mod-root> <lang> [--dry-run]` (`cli_loc.rs`). Always pass `--workspace <mod root>` when analysing a copy outside the mod tree (otherwise every entity/tag/idea resolves as unknown); keep the `--workspace` directory small — with no `--workspace` the analysed file's parent becomes the scan root.
 
 **CI / Release:**
 - `build.yml` (push to main / PR): reusable `server-build.yml` runs `check` on Linux + Windows (`cargo fmt --check`, `cargo clippy --all-targets --locked -- --deny warnings`), `test` on 5 native targets (`cargo test --locked`: linux amd64, linux arm64, windows amd64, windows arm64, macos arm64), then builds 6 release binaries from 5 jobs (macos amd64 cross-built from the arm64 runner). Plus `lint-client` (`eslint`), `version-sync` (`client/package.json` == `server/Cargo.toml`), `package-extension` (stages the 3 primary binaries into `client/server-bin/`, packages the VSIX, writes `SHA256SUMS`).
@@ -58,6 +58,9 @@ server/src/
 ├── main.rs               # LSP entrypoint + CLI `analyze` dispatch, module decls, jemalloc, UTF-16 utils, CancellationToken
 ├── lib.rs                # (empty — binary crate; tests live in --bin hom-lsp)
 ├── cli_analyze.rs        # in-process `hom-lsp analyze` over a private socket (same Backend, no transport setup)
+├── cli_loc.rs            # `loc-report` / `loc-sync` localisation coverage and stub generator
+├── cli_errlog.rs         # `errlog` triage (classify + group error.log entries)
+├── error_log.rs          # error.log discovery/parsing + Backend::refresh_error_log
 ├── backend.rs            # Backend struct + ValidationCtx (both Deref → shared DocumentStore) + compute_pool (Rayon) + entity/completion caches
 ├── validation_engine.rs  # ValidationCtx pipeline (validate_content per-kind validators, check_semantic, check_styling) + Backend validate_document / validate_and_publish_closed coordinators
 ├── workspace_index.rs    # Backend validate_workspace scan driver, collect_workspace_files, find_references_in_root text search
@@ -68,6 +71,7 @@ server/src/
 ├── test_support.rs       # TestCtx / TestCtxRef builders for ValidationContext
 ├── data/                 # Static databases & shared data
 │   ├── mod.rs
+│   ├── diagnostic_explanations.rs # HOM code -> short description (generated from the code table; powers explain + code action)
 │   ├── hoi4_data.rs      # Static DB — triggers/effects/modifiers + definitions + keyword/transparent block types + dynamic variables (hoi4_data.json, minified at build.rs); leader-role schema tables
 │   ├── focus_filters.rs  # Focus search-filter definitions
 │   ├── ideology_schema.rs # Static ideology validation sets (rules, sub-ideology keys)
@@ -103,7 +107,9 @@ server/src/
 │   ├── mod.rs
 │   ├── parser.rs         # nom-based HOI4 script parser (complex identifiers)
 │   ├── ast.rs            # AST definitions (ByteSpan-based, no owned strings)
-│   ├── loc_parser.rs     # Localization .yml parser
+│   ├── loc_parser.rs     # Localization .yml parser (+ validate_loc_file_name, validate_loc_spelling)
+│   ├── loc_spelling.rs   # curated English misspelling table (binary-searched)
+│   ├── script_formatter.rs # opt-in conservative .txt formatter (token round-trip verified)
 │   ├── defines_parser.rs # Game defines parser (common/defines/*)
 │   └── csv_parser.rs     # CSV file parser
 ├── scanner/              # File scanners + orchestration (51 files: 44 entity scanners + dep graphs, overlay, incremental, orchestrator, registry)
@@ -141,7 +147,7 @@ server/src/
 │   ├── registry.rs       # RuleSpec registry: semantic_registry(uri, scanner_data) — one entry per rule family
 │   ├── abilities.rs, aces.rs, achievements.rs, ai_areas.rs, buildings.rs
 │   ├── characters.rs, country_metadata.rs, country_tags.rs
-│   ├── decisions.rs, events.rs, focus_cost.rs, focus_search_filters.rs
+│   ├── decisions.rs, descriptor.rs, events.rs, focus_cost.rs, focus_search_filters.rs
 │   ├── gfx_textures.rs, ideas.rs, ideologies.rs, leader_role_skills.rs
 │   ├── localization.rs, modifier_usage.rs, oob_regiments.rs, on_actions.rs, portraits.rs
 │   ├── provinces.rs, sounds.rs, sprites.rs, state_definitions.rs
@@ -150,7 +156,8 @@ server/src/
 │   ├── mod.rs
 │   ├── advanced_validation.rs  # Diagnostic code constants (HOM001–HOM9001)
 │   ├── formatting.rs     # Styling fixes (collect fixes, brace checks)
-│   └── modifier_format.rs # Modifier display formatting
+│   ├── modifier_format.rs # Modifier display formatting
+│   └── suppression.rs    # `# hom-ignore` / `# hom-ignore-next-line` filtering
 ├── utils/                # Utility modules (10 files + mod.rs)
 │   ├── mod.rs
 │   ├── lsp_convert.rs    # RangeMapper (byte→UTF-16 col), to_byte_position, location/position helpers
@@ -196,9 +203,9 @@ server/src/
 - **Edition:** Rust 2024 (`server/Cargo.toml`); toolchain pinned in `rust-toolchain.toml` (1.99.0).
 - **Allocator:** `tikv-jemallocator` 0.8.0 via the `emberglazee/jemallocator` fork (both `tikv-jemallocator` and `tikv-jemalloc-sys` patched in `[patch.crates-io]` at rev `034f0b2d`, bundled jemalloc 5.4.0). Do NOT gate jemalloc off any target without re-checking the fork's `gnu_target()` mapping first (jemalloc-sys hardcodes Unix host triples, incl. `aarch64-pc-windows-msvc` → `aarch64-w64-mingw32`).
 - **Activation:** `workspaceContains:./descriptor.mod` — root-only glob. Extension activates on detection; LSP then auto-starts unless `hoi4.lsp.enabled` is false (user gets a prompt on first open if disabled). Toggle with `Hearts of Modding: Toggle LSP` command. All lifecycle transitions are serialized through a promise chain (`serialize()` in `extension.ts`) — `isRunning()` is blind during `Starting`/`Stopping`; a second toggle must see the decision locked, not just the action.
-- **Key settings:** `hoi4.lsp.enabled`, `hoi4.lsp.suppressDisabledPrompt` (client-side prompt-dismissal), `hoi4.gamePath`, `hoi4.modPaths`, `hoi4.modRegistryPath`, `hoi4.validator.ignoreFiles`, `hoi4.validator.ignoreLocalization`, `hoi4.validator.workspaceScan.enabled`, `hoi4.validator.scopeValidationEnabled` (off by default, HOM004), `hoi4.styling.enabled`, `hoi4.styling.cosmeticLocalizationIndentation`, `hoi4.inlayHints.ideaPicturePrefix` / `localizationPreviews` / `missingLocalization` / `constantValues` / `translationReference` (all on by default, live-toggle with a `workspace/inlayHint/refresh` request), `hoi4.logLevel` (error/warn/info/debug/trace, default info), `hoi4.showMemoryUsage.enabled`, `hoi4.themePromptDismissed` (client-side prompt-dismissal).
+- **Key settings:** `hoi4.lsp.enabled`, `hoi4.lsp.suppressDisabledPrompt` (client-side prompt-dismissal), `hoi4.gamePath`, `hoi4.modPaths`, `hoi4.modRegistryPath`, `hoi4.validator.ignoreFiles`, `hoi4.validator.ignoreLocalization`, `hoi4.validator.workspaceScan.enabled`, `hoi4.validator.scopeValidationEnabled` (off by default, HOM004), `hoi4.styling.enabled`, `hoi4.styling.cosmeticLocalizationIndentation`, `hoi4.inlayHints.ideaPicturePrefix` / `localizationPreviews` / `missingLocalization` / `constantValues` / `translationReference` (all on by default, live-toggle with a `workspace/inlayHint/refresh` request), `hoi4.logLevel` (error/warn/info/debug/trace, default info), `hoi4.showMemoryUsage.enabled`, `hoi4.formatting.script.enabled` (script formatter, off by default), `hoi4.errorLog.enabled` (error.log diagnostics, on by default), `hoi4.themePromptDismissed` (client-side prompt-dismissal).
 - **Commands:** `Toggle LSP`, `Set Game Path`, `Toggle Styling Checks`, `Toggle Workspace Scan`, `Toggle Scope Validation`, `Show Memory Usage`, `Toggle Workspace Theme`, `Show Log Panel` (ids `hearts-of-modding.*`).
-- **Languages:** `hoi4` (`**/common/**/*.txt`, `**/country_metadata/**/*.txt`, `**/music/**/*.txt`, `**/portraits/**/*.txt`, `**/events/**/*.txt`, `**/map/**/*.txt`, `**/map/**/*.map`, `**/history/**/*.txt`, `**/script/**/*.txt`, `**/gfx/**/*.txt`, `**/descriptor.mod`; extensions `.gui`, `.gfx`, `.asset`), `hoi4-localisation` (`**/localisation/**/*.yml`), `hoi4-csv` (`**/map/**/*.csv`), `cwt` (`.cwt`). `configurationDefaults` sets `files.associations` `**/gfx/fonts/**/*.txt` → `plaintext` (carve-out from the broad `gfx` glob; `filenamePatterns` has no negation) and `editor.acceptSuggestionOnEnter: off` + `editor.wordBasedSuggestions: off` for all four languages (prevents completion Enter hijack inside `key = {}`).
+- **Languages:** `hoi4` (`**/common/**/*.txt`, `**/country_metadata/**/*.txt`, `**/music/**/*.txt`, `**/portraits/**/*.txt`, `**/events/**/*.txt`, `**/map/**/*.txt`, `**/map/**/*.map`, `**/history/**/*.txt`, `**/script/**/*.txt`, `**/gfx/**/*.txt`, `**/descriptor.mod`, `**/*.mod`; extensions `.gui`, `.gfx`, `.asset`), `hoi4-localisation` (`**/localisation/**/*.yml`), `hoi4-csv` (`**/map/**/*.csv`), `cwt` (`.cwt`). `configurationDefaults` sets `files.associations` `**/gfx/fonts/**/*.txt` → `plaintext` (carve-out from the broad `gfx` glob; `filenamePatterns` has no negation) and `editor.acceptSuggestionOnEnter: off` + `editor.wordBasedSuggestions: off` for all four languages (prevents completion Enter hijack inside `key = {}`).
 - **Client source:** `extension.ts` (activation, binary resolution/download/checksum/provenance, serialized lifecycle, commands, watchers, status bar, log panel), `logPanel.ts` (HoM Log webview), `bomChecker.ts` (client-side per-save BOM checks on open `.yml` files, raw-byte read because VS Code strips BOM from text buffers; server also emits HOM6005 from workspace scan), `locColorDecorator.ts` (loc `§X` colour + escape decorations).
 - **Distribution** ships binaries as `hom-lsp-<os>-<arch>[.exe]` (e.g. `hom-lsp-linux-amd64`, `hom-lsp-win-arm64.exe`). CI builds 6 combos from 5 jobs — linux (`ubuntu-latest` amd64, `ubuntu-24.04-arm` arm64), windows (`windows-latest` amd64, `windows-11-arm` arm64), macos arm64 (`macos-latest`), plus macos amd64 cross-built from the arm64 runner. The VSIX bundles the 3 primary combos (`hom-lsp-linux-amd64`, `hom-lsp-win-amd64.exe`, `hom-lsp-macos-arm64`) in `client/server-bin/`; ALL 6 are published as standalone release assets alongside the VSIX and `SHA256SUMS`. The client resolves the binary by `(platform, arch)`: bundled if present, else cached in `globalStorageUri/hom-lsp/<extension version>/`, else downloads from the pinned `v<installed version>` release (falling back to `releases/latest`) into that cache, then local build fallbacks. Downloads enforce an overall 150 s budget (15 s checksum / 120 s binary per-request caps), write `.part` then rename, verify SHA-256 against the SAME base's `SHA256SUMS` with three states (404 `absent` may install unverified for older releases; 5xx/timeout `unavailable` retries/does not install; mismatch is terminal and never falls through to `latest`), and record origin in a `<binary>.origin` sidecar. Startup banner logs `Hearts of Modding v<ext> — hom-lsp v<srv> (<source>)`; a bundled version mismatch warns (stale `server-bin/`), local builds log info only, local-debug warns about slowness.
 - **Packaging** does NOT copy `server/assets/` into `client/server-bin/` — `hoi4_data.json` is embedded into the binary at compile time (`include_str!` via `server/build.rs`, which minifies it into `OUT_DIR` first). `client/scripts/stage-binary.mjs` stages the native build for local `npm run package` and removes any stale `server-bin/assets` copy.
