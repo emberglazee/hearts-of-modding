@@ -27,6 +27,8 @@ let client: LanguageClient
 let outputChannel: OutputChannel
 let logPanelProvider: LogPanelProvider
 let memoryInterval: NodeJS.Timeout | undefined
+let errorLogInterval: NodeJS.Timeout | undefined
+let errorLogStatusItem: StatusBarItem | undefined
 let locColorDecorator: LocColorDecorator
 let bomChecker: BomChecker | undefined
 
@@ -414,6 +416,10 @@ export async function activate(context: ExtensionContext) {
     const statusBarItem = window.createStatusBarItem(StatusBarAlignment.Right, 100)
     context.subscriptions.push(statusBarItem)
 
+    errorLogStatusItem = window.createStatusBarItem(StatusBarAlignment.Right, 99)
+    context.subscriptions.push(errorLogStatusItem)
+    errorLogStatusItem.hide()
+
     // ── Register the HoM Log panel provider ──
     logPanelProvider = new LogPanelProvider()
     context.subscriptions.push(
@@ -727,6 +733,18 @@ export async function activate(context: ExtensionContext) {
                 }
             })
         }
+        if (e.affectsConfiguration('hoi4.errorLog.enabled')) {
+            const newValue = workspace.getConfiguration('hoi4.errorLog').get('enabled')
+            client.sendNotification('workspace/didChangeConfiguration', {
+                settings: {
+                    hoi4: {
+                        errorLog: {
+                            enabled: newValue
+                        }
+                    }
+                }
+            })
+        }
         if (e.affectsConfiguration('hoi4.formatting.script.enabled')) {
             const newValue = workspace.getConfiguration('hoi4.formatting.script').get('enabled')
             client.sendNotification('workspace/didChangeConfiguration', {
@@ -924,7 +942,8 @@ async function startServerInner(context: ExtensionContext, statusBarItem: Status
             inlayHintsMissingLocalization: workspace.getConfiguration('hoi4.inlayHints').get('missingLocalization'),
             inlayHintsConstantValues: workspace.getConfiguration('hoi4.inlayHints').get('constantValues'),
             inlayHintsTranslationReference: workspace.getConfiguration('hoi4.inlayHints').get('translationReference'),
-            scriptFormattingEnabled: workspace.getConfiguration('hoi4.formatting.script').get('enabled')
+            scriptFormattingEnabled: workspace.getConfiguration('hoi4.formatting.script').get('enabled'),
+            errorLogEnabled: workspace.getConfiguration('hoi4.errorLog').get('enabled')
         }
     }
 
@@ -1013,6 +1032,35 @@ async function startServerInner(context: ExtensionContext, statusBarItem: Status
         }
     }))
 
+    // ── Game error.log status pushed by the server ──
+    context.subscriptions.push(client.onNotification('hoi4/errorLogStatus', (params: { enabled?: boolean, errors?: number, warnings?: number }) => {
+        if (!errorLogStatusItem) return
+        const errors = params.errors ?? 0
+        const warnings = params.warnings ?? 0
+        if (!params.enabled || errors + warnings === 0) {
+            errorLogStatusItem.hide()
+            return
+        }
+        errorLogStatusItem.text = `$(warning) error.log: ${errors} errors`
+        errorLogStatusItem.tooltip = `Hearts of Iron IV error.log: ${errors} errors, ${warnings} warnings`
+        errorLogStatusItem.command = 'workbench.view.extension.hoi4-log'
+        errorLogStatusItem.show()
+    }))
+
+    // The log lives outside the workspace, so the file watcher never sees it:
+    // ask the server to re-read error.log every few seconds while connected.
+    if (errorLogInterval) {
+        clearInterval(errorLogInterval)
+    }
+    errorLogInterval = setInterval(() => {
+        if (client && client.isRunning()) {
+            void client.sendRequest('workspace/executeCommand', {
+                command: 'hoi4/refreshErrorLog',
+                arguments: []
+            }).catch(() => undefined)
+        }
+    }, 5000)
+
     // ── BOM diagnostic agreement ──
     // Wired via clientOptions.middleware.handleDiagnostics in startServerInner
     // (the sanctioned publishDiagnostics observation point). Do NOT register a
@@ -1058,6 +1106,9 @@ async function startServerInner(context: ExtensionContext, statusBarItem: Status
 export function deactivate(): Thenable<void> | undefined {
     if (memoryInterval) {
         clearInterval(memoryInterval)
+    }
+    if (errorLogInterval) {
+        clearInterval(errorLogInterval)
     }
     if (!client) {
         return undefined

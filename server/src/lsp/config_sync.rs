@@ -82,6 +82,12 @@ pub(crate) async fn did_change_configuration(
                     .config
                     .set_log_level(crate::log_level::LogLevel::from_setting(level_str));
             }
+            if let Some(error_log) = hoi4.get("errorLog").and_then(|v| v.as_object()) {
+                if let Some(enabled) = error_log.get("enabled").and_then(|v| v.as_bool()) {
+                    backend.config.set_error_log_enabled(enabled);
+                    let _el = backend.config.error_log_enabled();
+                }
+            }
             if let Some(formatting) = hoi4.get("formatting").and_then(|v| v.as_object()) {
                 if let Some(enabled) = formatting
                     .get("script")
@@ -126,6 +132,7 @@ pub(crate) async fn did_change_configuration(
             }
         }
     }
+    backend.refresh_error_log().await;
     if inlay_hints_changed {
         // VS Code re-requests inlay hints only when told to; without this
         // a toggled provider kept its old hints until the next edit.

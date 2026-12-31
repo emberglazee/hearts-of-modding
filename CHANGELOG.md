@@ -48,6 +48,10 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **`hom-lsp analyze` can filter diagnostics.** New flags `--min-severity`, `--fail-on`, `--ignore-code` (repeatable), `--baseline` and `--write-baseline` let a script hide known findings or fail only on a severity level.
 
+- **Entries from the game's `error.log` now appear as diagnostics on the files they point at.** The log is found automatically in the game's user folder, parsed with the engine's line shapes, and published under the `HOI4 error.log` source with `errorlog/<category>` codes next to the extension's own diagnostics; `hoi4.errorLog.enabled` turns it off. A status bar counter shows the error and warning totals while the game writes to the log.
+
+- **New command `hom-lsp errlog`.** It reads the game's `error.log` (or a path you pass), counts entries by category and lists the most frequent messages, with `--json` and `--top N`.
+
 ### 🩹 Fixed
 
 - **Hovering a sprite no longer repeats its definition location.** Hover tooltips show definition locations as workspace-relative `path:line` links like the document link tooltips, and the sprite hover leaves the location to the link tooltip instead of printing it twice.

@@ -119,6 +119,9 @@ pub(crate) async fn initialize(
         {
             backend.config.set_script_formatting_enabled(enabled);
         }
+        if let Some(enabled) = options.get("errorLogEnabled").and_then(|v| v.as_bool()) {
+            backend.config.set_error_log_enabled(enabled);
+        }
         if let Some(dep_paths) = options.get("dependencyModPaths").and_then(|v| v.as_array()) {
             let mut paths = Vec::new();
             for val in dep_paths {
@@ -508,6 +511,9 @@ pub(crate) async fn initialized(backend: &Backend, _: InitializedParams) {
         .client
         .send_notification::<ColorCodesNotification>(color_codes)
         .await;
+
+    // First error.log pass (a no-op when the log is absent or disabled).
+    backend.refresh_error_log().await;
 
     // Collect workspace file paths for rename operations
     // Use the workspace folder(s) — never the CWD, and never the game path

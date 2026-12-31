@@ -311,6 +311,9 @@ pub(crate) async fn did_save(backend: &Backend, params: DidSaveTextDocumentParam
         }
     }
     backend.validate_document(uri).await;
+    // The game may have appended error.log since the last poll; saving is a
+    // natural moment to refresh the game-log diagnostics.
+    backend.refresh_error_log().await;
 }
 
 pub(crate) async fn did_close(backend: &Backend, params: DidCloseTextDocumentParams) {

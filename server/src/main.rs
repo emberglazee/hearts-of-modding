@@ -17,10 +17,12 @@ mod validation;
 
 mod backend;
 mod cli_analyze;
+mod cli_errlog;
 mod cli_loc;
 mod config;
 mod diagnostic_codes;
 mod document;
+mod error_log;
 mod log_level;
 mod rules;
 mod semantic_context;
@@ -127,6 +129,24 @@ async fn main() {
                     std::process::exit(2);
                 }
             }
+        }
+        if cmd == "errlog" {
+            let mut log_path: Option<PathBuf> = None;
+            let mut json = false;
+            let mut top = 10usize;
+            let mut it = args.iter().skip(2);
+            while let Some(a) = it.next() {
+                match a.as_str() {
+                    "--json" => json = true,
+                    "--top" => {
+                        top = it.next().and_then(|v| v.parse().ok()).unwrap_or(10);
+                    }
+                    "--log" => log_path = it.next().map(PathBuf::from),
+                    other if other.starts_with("--") => {}
+                    other => log_path = Some(PathBuf::from(other)),
+                }
+            }
+            std::process::exit(cli_errlog::errlog(log_path, json, top));
         }
         if cmd == "loc-sync" {
             let mut root: Option<PathBuf> = None;

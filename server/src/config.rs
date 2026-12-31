@@ -41,6 +41,7 @@ pub(crate) struct Config {
     inlay_hint_constant_values_field: AtomicBool,
     inlay_hint_translation_reference_field: AtomicBool,
     script_formatting_enabled_field: AtomicBool,
+    error_log_enabled_field: AtomicBool,
     log_level_field: AtomicU8,
     game_path_field: Arc<arc_swap::ArcSwap<Option<String>>>,
     dependency_mod_paths_field: Arc<arc_swap::ArcSwap<Vec<String>>>,
@@ -62,6 +63,7 @@ impl Config {
             inlay_hint_constant_values_field: AtomicBool::new(true),
             inlay_hint_translation_reference_field: AtomicBool::new(true),
             script_formatting_enabled_field: AtomicBool::new(false),
+            error_log_enabled_field: AtomicBool::new(true),
             log_level_field: AtomicU8::new(2), // default: INFO
             game_path_field: Arc::new(arc_swap::ArcSwap::from_pointee(None)),
             dependency_mod_paths_field: Arc::new(arc_swap::ArcSwap::from_pointee(Vec::new())),
@@ -163,6 +165,14 @@ impl Config {
     pub fn set_script_formatting_enabled(&self, value: bool) {
         self.script_formatting_enabled_field
             .store(value, Ordering::Relaxed);
+    }
+
+    pub fn error_log_enabled(&self) -> bool {
+        self.error_log_enabled_field.load(Ordering::Relaxed)
+    }
+
+    pub fn set_error_log_enabled(&self, value: bool) {
+        self.error_log_enabled_field.store(value, Ordering::Relaxed);
     }
 
     pub fn log_level(&self) -> crate::log_level::LogLevel {

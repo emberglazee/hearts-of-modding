@@ -41,6 +41,14 @@ impl tower_lsp_server::ls_types::notification::Notification for ColorCodesNotifi
     const METHOD: &'static str = "hoi4/colorCodes";
 }
 
+/// Server -> client push of the error.log tally for the status bar.
+pub(crate) struct ErrorLogStatusNotification;
+
+impl tower_lsp_server::ls_types::notification::Notification for ErrorLogStatusNotification {
+    type Params = serde_json::Value;
+    const METHOD: &'static str = "hoi4/errorLogStatus";
+}
+
 impl LanguageServer for Backend {
     async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
         crate::lsp::bootstrap::initialize(self, params).await
@@ -678,6 +686,9 @@ impl LanguageServer for Backend {
             let color_codes = self.color_codes_map();
             let json = serde_json::to_value(&color_codes).unwrap();
             return Ok(Some(json));
+        } else if params.command == "hoi4/refreshErrorLog" {
+            self.refresh_error_log().await;
+            return Ok(Some(serde_json::json!({ "ok": true })));
         } else if params.command == "hoi4/explainDiagnostic" {
             let code = params
                 .arguments

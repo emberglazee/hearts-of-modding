@@ -110,6 +110,11 @@
 					"default": false,
 					"description": "Indent variant localization keys (e.g., _DEF, _ADJ, _desc) with an additional tab to improve visual hierarchy."
 				},
+				"hoi4.errorLog.enabled": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show entries from the game's error.log as diagnostics on the files they point at. The log lives in the game's user directory (Documents/Paradox Interactive/Hearts of Iron IV/logs or the Linux data directory)."
+				},
 				"hoi4.formatting.script.enabled": {
 					"type": "boolean",
 					"default": false,

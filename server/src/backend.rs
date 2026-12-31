@@ -184,6 +184,8 @@ pub(crate) struct Backend {
     /// wrappers (`update_entity_token_context`, `build_semantic_token_context`,
     /// `ensure_completion_entity_cache`).
     pub(crate) semantic: crate::semantic_context::SemanticContext,
+    /// Last (len, mtime) of the error.log seen by refresh_error_log.
+    pub(crate) error_log_stamp: Mutex<Option<(u64, Option<std::time::SystemTime>)>>,
     /// URIs with outstanding non-empty diagnostics published by the last
     /// workspace scan. The next scan publishes `[]` for members that come back
     /// clean — or vanish from the scan entirely (deleted/unreadable) — so
@@ -231,6 +233,7 @@ impl Backend {
             compute_pool,
             pending_tasks: AtomicU64::new(0),
             semantic: crate::semantic_context::SemanticContext::new(base_keywords),
+            error_log_stamp: Mutex::new(None),
         }
     }
 }
