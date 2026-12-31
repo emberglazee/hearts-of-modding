@@ -14,6 +14,7 @@
 //! * duplicate `replace_path` after normalising slashes → HOM7004
 //! * a scalar key written twice → HOM7005
 //! * malformed `replace_path` (empty, backslashes) → HOM7006
+//! * launcher `path` with backslashes or non-ASCII characters → HOM7007
 //!
 //! The two-file cross-check (replace_path sets identical in `descriptor.mod`
 //! and the sibling launcher `.mod`) is not implemented: the launcher file
@@ -139,7 +140,23 @@ fn check_descriptor(ctx: &ValidationContext, diags: &mut Vec<Diagnostic>) {
                                 ));
                             }
                         }
-                        "path" => has_path = true,
+                        "path" => {
+                            has_path = true;
+                            let unquoted = unquote(value);
+                            if unquoted.contains('\\') || !unquoted.is_ascii() {
+                                diags.push(diag(
+                                    ctx,
+                                    line_idx,
+                                    value_col,
+                                    value.len(),
+                                    DiagnosticSeverity::WARNING,
+                                    crate::validation::advanced_validation::DESCRIPTOR_PATH_BAD_FORMAT,
+                                    format!(
+                                        "path '{unquoted}' should use forward slashes and plain ASCII characters; the launcher resolves it relative to the mod folder."
+                                    ),
+                                ));
+                            }
+                        }
                         "archive" => has_archive = true,
                         "replace_path" => {
                             let unquoted = unquote(value);
@@ -453,6 +470,16 @@ supported_version=\"1.19.*\"
     fn malformed_replace_path_is_warned() {
         let src = format!("{CLEAN}replace_path=\"common\\\\ideas2\"\n");
         assert_eq!(codes(&diags_for(&src, URI)), vec!["HOM7006"]);
+    }
+
+    #[test]
+    fn launcher_path_sanity_is_checked() {
+        let bad = "name=\"x\"\nsupported_version=\"1.19.*\"\npath=\"mod\\\\mymod\"\n";
+        assert_eq!(codes(&diags_for(bad, MOD_URI)), vec!["HOM7007"]);
+        let non_ascii = "name=\"x\"\nsupported_version=\"1.19.*\"\npath=\"mod/mymodü\"\n";
+        assert_eq!(codes(&diags_for(non_ascii, MOD_URI)), vec!["HOM7007"]);
+        let good = "name=\"x\"\nsupported_version=\"1.19.*\"\npath=\"mod/mymod\"\n";
+        assert!(diags_for(good, MOD_URI).is_empty());
     }
 
     #[test]

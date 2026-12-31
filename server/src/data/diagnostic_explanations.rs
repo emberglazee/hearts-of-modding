@@ -539,6 +539,12 @@ static EXPLANATIONS: &[Explanation] = &[
         description: "`replace_path` empty or containing backslash separators",
     },
     Explanation {
+        code: "HOM7007",
+        constant: "DESCRIPTOR_PATH_BAD_FORMAT",
+        severity: "WARNING",
+        description: "Launcher `.mod` `path` contains backslashes or non-ASCII characters",
+    },
+    Explanation {
         code: "HOM9001",
         constant: "UNRESOLVED_VARIABLE",
         severity: "WARNING",

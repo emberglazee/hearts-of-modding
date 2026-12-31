@@ -37,7 +37,7 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Script files can now be formatted with Format Document.** Turn on `hoi4.formatting.script.enabled` to indent with tabs, put single spaces around operators, collapse repeated blank lines and end the file with one newline. Comments, strings and values are never changed, and a file with parse errors is left alone.
 
-- **Mod descriptors are now validated.** Unknown keys, missing `name` / `supported_version` (and `path` in a launcher `.mod`), a malformed `supported_version`, duplicate `replace_path` entries and a duplicate scalar key report HOM7001 to HOM7006. `.mod` files are now recognised by the extension too.
+- **Mod descriptors are now validated.** Unknown keys, missing `name` / `supported_version` (and `path` in a launcher `.mod`), a malformed `supported_version`, duplicate `replace_path` entries, a duplicate scalar key and a launcher `path` with backslashes or non-ASCII characters report HOM7001 to HOM7007. `.mod` files are now recognised by the extension too.
 
 - **Localisation strings are now checked for an unbalanced `$`, placeholder text and common misspellings.** A localisation file whose name does not end with `_l_<lang>.yml` for its language folder is also reported. The spelling hints run on English files only, and a missing localisation key now offers a quick fix that adds the key to `localisation/english/zz_hom_generated_l_english.yml`.
 

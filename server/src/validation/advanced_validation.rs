@@ -240,6 +240,11 @@ pub const DUPLICATE_DESCRIPTOR_KEY: &str = "HOM7005";
 /// `replace_path` with an empty value or backslash separators.
 pub const REPLACE_PATH_BAD_FORMAT: &str = "HOM7006";
 
+/// A launcher `.mod` `path` should be a plain forward-slash path: the
+/// launcher resolves it relative to the mod folder, and backslashes or
+/// non-ASCII characters break on some platforms.
+pub const DESCRIPTOR_PATH_BAD_FORMAT: &str = "HOM7007";
+
 #[derive(Debug, Clone)]
 /// Kept for public API compatibility; no longer directly constructed by validation rules.
 #[allow(dead_code)]
