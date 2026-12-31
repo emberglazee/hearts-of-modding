@@ -583,8 +583,8 @@ export async function activate(context: ExtensionContext) {
         try {
             const result = await client.sendRequest('workspace/executeCommand', {
                 command: 'hoi4/explainDiagnostic',
-                arguments: [code],
-            }) as { code?: string; constant?: string; severity?: string; description?: string } | undefined
+                arguments: [code]
+            }) as { code?: string, constant?: string, severity?: string, description?: string } | undefined
             if (result?.description) {
                 const header = result.constant ? `${result.code} ${result.constant} (${result.severity})` : (result.code ?? code)
                 window.showInformationMessage(`${header}: ${result.description}`)
