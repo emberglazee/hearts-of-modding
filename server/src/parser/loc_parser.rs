@@ -648,7 +648,9 @@ pub fn validate_loc_spelling(entry: &LocEntry) -> Vec<LocDiagnostic> {
             }
         } else if let Some(s) = start.take() {
             let word = &entry.value[s..i];
-            if word.len() >= 3 {
+            // All-caps tokens are acronyms (party names, tags), not typos.
+            let is_acronym = word.len() >= 2 && word.chars().all(|c| c.is_ascii_uppercase());
+            if word.len() >= 3 && !is_acronym {
                 if let Some(fix) = crate::parser::loc_spelling::correction(word) {
                     if seen.insert(word.to_ascii_lowercase()) {
                         diagnostics.push(LocDiagnostic {

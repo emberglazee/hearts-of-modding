@@ -85,6 +85,10 @@ mod loc_addons_tests {
         );
         assert!(diags[0].message.contains("receive"));
         assert!(loc_parser::validate_loc_spelling(&entry("You receive it.")).is_empty());
+        // All-caps acronyms are skipped; place-name words like `nad` were
+        // removed from the table after vanilla showed them in `Ústí nad Labem`.
+        assert!(loc_parser::validate_loc_spelling(&entry("ADN and NEN")).is_empty());
+        assert!(loc_parser::validate_loc_spelling(&entry("Ústí nad Labem")).is_empty());
     }
 
     #[test]
