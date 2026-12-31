@@ -218,6 +218,28 @@ pub const NON_ASCII_CHECKSUM_FILENAME: &str = "HOM6006";
 /// written directly under `on_daily` produced exactly that error.
 pub const ON_ACTION_HOOK_NOT_WRAPPED: &str = "HOM6007";
 
+/// `descriptor.mod` / launcher `.mod`: a key that is not one of the descriptor
+/// keys the launcher reads (name, version, tags, picture, supported_version,
+/// path, dependencies, replace_path, remote_file_id, archive, user_dir).
+pub const DESCRIPTOR_UNKNOWN_KEY: &str = "HOM7001";
+
+/// A mod descriptor missing `name` or `supported_version` (the launcher `.mod`
+/// also needs `path` or `archive`).
+pub const DESCRIPTOR_MISSING_REQUIRED_KEY: &str = "HOM7002";
+
+/// `supported_version` that does not match `\d+\.\d+(\.\d+)*(\.\*)?`.
+pub const INVALID_SUPPORTED_VERSION: &str = "HOM7003";
+
+/// The same `replace_path` folder listed more than once in one descriptor
+/// after normalising slashes.
+pub const DUPLICATE_REPLACE_PATH: &str = "HOM7004";
+
+/// A scalar descriptor key written twice in one file; the launcher reads one.
+pub const DUPLICATE_DESCRIPTOR_KEY: &str = "HOM7005";
+
+/// `replace_path` with an empty value or backslash separators.
+pub const REPLACE_PATH_BAD_FORMAT: &str = "HOM7006";
+
 #[derive(Debug, Clone)]
 /// Kept for public API compatibility; no longer directly constructed by validation rules.
 #[allow(dead_code)]

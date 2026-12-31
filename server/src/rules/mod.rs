@@ -18,6 +18,7 @@ pub(crate) mod characters;
 pub(crate) mod country_metadata;
 pub(crate) mod country_tags;
 pub(crate) mod decisions;
+pub(crate) mod descriptor;
 pub(crate) mod events;
 pub(crate) mod focus_cost;
 pub(crate) mod focus_search_filters;

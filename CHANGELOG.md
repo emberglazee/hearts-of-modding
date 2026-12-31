@@ -37,6 +37,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Script files can now be formatted with Format Document.** Turn on `hoi4.formatting.script.enabled` to indent with tabs, put single spaces around operators, collapse repeated blank lines and end the file with one newline. Comments, strings and values are never changed, and a file with parse errors is left alone.
 
+- **Mod descriptors are now validated.** Unknown keys, missing `name` / `supported_version` (and `path` in a launcher `.mod`), a malformed `supported_version`, duplicate `replace_path` entries and a duplicate scalar key report HOM7001 to HOM7006. `.mod` files are now recognised by the extension too.
+
 ### 🩹 Fixed
 
 - **Hovering a sprite no longer repeats its definition location.** Hover tooltips show definition locations as workspace-relative `path:line` links like the document link tooltips, and the sprite hover leaves the location to the link tooltip instead of printing it twice.

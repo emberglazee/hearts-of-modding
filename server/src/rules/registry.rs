@@ -82,6 +82,7 @@ pub(crate) fn semantic_registry(uri: &str, scanner_data: &ScannerData) -> Vec<Ru
         RuleSpec::rule("country_tags", crate::rules::country_tags::CountryTagRule),
         RuleSpec::rule("decisions", crate::rules::decisions::DecisionsRule)
             .with_visitor(crate::rules::decisions::DecisionsRule::visitor()),
+        RuleSpec::rule("descriptor", crate::rules::descriptor::DescriptorRule),
         RuleSpec::rule("events", crate::rules::events::EventValidationRule)
             .with_visitor(crate::rules::events::EventValidationRule::visitor()),
         RuleSpec::rule("focus_cost", crate::rules::focus_cost::FocusCostRule),

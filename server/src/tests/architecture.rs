@@ -385,6 +385,7 @@ fn rule_registry_snapshot() {
             ("country_metadata", true, false),
             ("country_tags", true, false),
             ("decisions", true, true),
+            ("descriptor", true, false),
             ("events", true, true),
             ("focus_cost", true, false),
             ("focus_search_filters", true, false),

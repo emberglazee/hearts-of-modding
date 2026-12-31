@@ -249,7 +249,8 @@
 					"**/history/**/*.txt",
 					"**/script/**/*.txt",
 					"**/gfx/**/*.txt",
-					"**/descriptor.mod"
+					"**/descriptor.mod",
+					"**/*.mod"
 				],
 				"configuration": "./language-configuration.json"
 			},
