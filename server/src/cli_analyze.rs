@@ -31,6 +31,11 @@ pub(crate) struct Options {
     pub(crate) styling: bool,
     pub(crate) tokens: bool,
     pub(crate) json: bool,
+    pub(crate) min_severity: Option<u8>,
+    pub(crate) fail_on: Option<u8>,
+    pub(crate) ignore_codes: Vec<String>,
+    pub(crate) baseline: Option<PathBuf>,
+    pub(crate) write_baseline: Option<PathBuf>,
     pub(crate) timeout: Duration,
 }
 
@@ -181,12 +186,71 @@ pub(crate) async fn run(opts: Options) -> i32 {
         eprintln!("analyze: no diagnostics were published for this file");
         return 2;
     };
-    let diags: Vec<Value> = diags_msg
+    let mut diags: Vec<Value> = diags_msg
         .params()
         .and_then(|p| p.get("diagnostics"))
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+
+    // ── Diagnostic filters (CLI flags) ────────────────────────────────────
+    if let Some(min) = opts.min_severity {
+        diags.retain(|d| diag_severity(d) <= min);
+    }
+    if !opts.ignore_codes.is_empty() {
+        diags.retain(|d| {
+            let code = diag_code(d);
+            !opts
+                .ignore_codes
+                .iter()
+                .any(|ignore| ignore.eq_ignore_ascii_case(&code))
+        });
+    }
+    let rel_path = relative_display_path(&path, &workspaces);
+    let mut baseline_written = false;
+    if let Some(baseline_path) = &opts.baseline {
+        if let Ok(text) = std::fs::read_to_string(baseline_path) {
+            if let Ok(json) = serde_json::from_str::<Value>(&text) {
+                let known: std::collections::HashSet<String> = json
+                    .get("entries")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                diags.retain(|d| !known.contains(&diag_fingerprint(&rel_path, d)));
+            }
+        }
+    }
+    if let Some(write_path) = &opts.write_baseline {
+        let entries: Vec<String> = diags
+            .iter()
+            .map(|d| diag_fingerprint(&rel_path, d))
+            .collect();
+        let payload = json!({"version": 1, "entries": entries});
+        match std::fs::write(
+            write_path,
+            serde_json::to_string_pretty(&payload).unwrap_or_default(),
+        ) {
+            Ok(_) => {
+                eprintln!(
+                    "analyze: wrote {} baseline entries to {}",
+                    entries.len(),
+                    write_path.display()
+                );
+                baseline_written = true;
+            }
+            Err(e) => {
+                eprintln!(
+                    "analyze: cannot write baseline {}: {e}",
+                    write_path.display()
+                );
+                return 2;
+            }
+        }
+    }
 
     let mut tokens: Vec<Value> = Vec::new();
     if opts.tokens {
@@ -278,7 +342,82 @@ pub(crate) async fn run(opts: Options) -> i32 {
         }
     }
 
-    if diags.is_empty() { 0 } else { 1 }
+    if baseline_written {
+        return 0;
+    }
+    match opts.fail_on {
+        Some(threshold) => {
+            if diags.iter().any(|d| diag_severity(d) <= threshold) {
+                1
+            } else {
+                0
+            }
+        }
+        None => {
+            if diags.is_empty() {
+                0
+            } else {
+                1
+            }
+        }
+    }
+}
+
+/// `--min-severity` / `--fail-on` value -> LSP severity number (1 error .. 4 hint).
+pub(crate) fn parse_severity(s: &str) -> Option<u8> {
+    match s.to_ascii_lowercase().as_str() {
+        "error" | "e" => Some(1),
+        "warning" | "warn" | "w" => Some(2),
+        "info" | "information" | "i" => Some(3),
+        "hint" | "h" => Some(4),
+        _ => None,
+    }
+}
+
+fn diag_severity(d: &Value) -> u8 {
+    d.get("severity").and_then(Value::as_u64).unwrap_or(4) as u8
+}
+
+fn diag_code(d: &Value) -> String {
+    match d.get("code") {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Baseline fingerprint: workspace-relative path, line, code and message.
+fn diag_fingerprint(rel_path: &str, d: &Value) -> String {
+    let line = d
+        .pointer("/range/start/line")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let code = diag_code(d);
+    let msg = d.get("message").and_then(Value::as_str).unwrap_or("");
+    format!(
+        "{:016x}",
+        fnv1a64(&format!("{rel_path}|{line}|{code}|{msg}"))
+    )
+}
+
+fn fnv1a64(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+fn relative_display_path(path: &Path, workspaces: &[PathBuf]) -> String {
+    for ws in workspaces {
+        if let Ok(rel) = path.strip_prefix(ws) {
+            return rel.to_string_lossy().replace('\\', "/");
+        }
+    }
+    path.file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string_lossy().to_string())
 }
 
 /// The workspace root is the nearest ancestor that holds a `common/` or

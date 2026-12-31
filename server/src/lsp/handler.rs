@@ -678,6 +678,24 @@ impl LanguageServer for Backend {
             let color_codes = self.color_codes_map();
             let json = serde_json::to_value(&color_codes).unwrap();
             return Ok(Some(json));
+        } else if params.command == "hoi4/explainDiagnostic" {
+            let code = params
+                .arguments
+                .first()
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let Some(entry) = crate::data::diagnostic_explanations::explain(code) else {
+                return Ok(Some(serde_json::json!({
+                    "code": code,
+                    "description": "No description is available for this code.",
+                })));
+            };
+            return Ok(Some(serde_json::json!({
+                "code": entry.code,
+                "constant": entry.constant,
+                "severity": entry.severity,
+                "description": entry.description,
+            })));
         }
         Ok(None)
     }

@@ -568,6 +568,26 @@ export async function activate(context: ExtensionContext) {
         window.showInformationMessage(`Scope Validation: ${!currentState ? 'Enabled' : 'Disabled'}`)
     }))
 
+    context.subscriptions.push(commands.registerCommand('hearts-of-modding.explainDiagnostic', async (code: string) => {
+        // Invoked from the "Explain HOMxxx" code action; asks the server for
+        // the code description (single source of truth) and shows it.
+        if (!client || !client.isRunning() || !code) {
+            return
+        }
+        try {
+            const result = await client.sendRequest('workspace/executeCommand', {
+                command: 'hoi4/explainDiagnostic',
+                arguments: [code],
+            }) as { code?: string; constant?: string; severity?: string; description?: string } | undefined
+            if (result?.description) {
+                const header = result.constant ? `${result.code} ${result.constant} (${result.severity})` : (result.code ?? code)
+                window.showInformationMessage(`${header}: ${result.description}`)
+            }
+        } catch {
+            // Best effort: an older server may not implement the command.
+        }
+    }))
+
     // ── LSP auto-start (or prompt if disabled) ──
     const lspConfig = workspace.getConfiguration('hoi4.lsp')
     const lspEnabled = lspConfig.get<boolean>('enabled', true)

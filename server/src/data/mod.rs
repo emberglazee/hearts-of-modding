@@ -1,3 +1,4 @@
+pub mod diagnostic_explanations;
 pub mod entity_lookup;
 pub mod focus_filters;
 pub mod hoi4_data;

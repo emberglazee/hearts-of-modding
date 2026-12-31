@@ -24,8 +24,23 @@ impl Backend {
         let mut has_eof_newline_diagnostic = false;
         let mut has_path_separator_diagnostic = false;
         let mut has_unit_type_casing_diagnostic = false;
+        let mut explain_codes: std::collections::HashSet<String> = std::collections::HashSet::new();
 
         for diagnostic in &params.context.diagnostics {
+            if let Some(NumberOrString::String(code)) = &diagnostic.code {
+                if explain_codes.insert(code.clone()) {
+                    actions.push(CodeActionOrCommand::CodeAction(CodeAction {
+                        title: format!("Explain {}", code),
+                        command: Some(Command {
+                            title: format!("Explain {}", code),
+                            command: "hearts-of-modding.explainDiagnostic".to_string(),
+                            arguments: Some(vec![serde_json::json!(code)]),
+                        }),
+                        diagnostics: Some(vec![diagnostic.clone()]),
+                        ..Default::default()
+                    }));
+                }
+            }
             if matches!(
                 diagnostic.code.as_ref(),
                 Some(NumberOrString::String(code))

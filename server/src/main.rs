@@ -111,6 +111,23 @@ async fn main() {
             };
             std::process::exit(cli_loc::loc_report(&root, json));
         }
+        if cmd == "explain" {
+            let Some(code) = args.get(2) else {
+                eprintln!("usage: hom-lsp explain <CODE>");
+                std::process::exit(2);
+            };
+            match data::diagnostic_explanations::explain(code) {
+                Some(e) => {
+                    println!("{} {} ({})", e.code, e.constant, e.severity);
+                    println!("{}", e.description);
+                    std::process::exit(0);
+                }
+                None => {
+                    eprintln!("explain: unknown diagnostic code '{code}'");
+                    std::process::exit(2);
+                }
+            }
+        }
         if cmd == "loc-sync" {
             let mut root: Option<PathBuf> = None;
             let mut lang: Option<String> = None;
@@ -143,6 +160,11 @@ async fn main() {
     let mut cli_styling = false;
     let mut cli_tokens = false;
     let mut cli_json = false;
+    let mut cli_min_severity: Option<u8> = None;
+    let mut cli_fail_on: Option<u8> = None;
+    let mut cli_ignore_codes: Vec<String> = Vec::new();
+    let mut cli_baseline: Option<PathBuf> = None;
+    let mut cli_write_baseline: Option<PathBuf> = None;
     let mut args = args[1..].iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -159,6 +181,17 @@ async fn main() {
             "--styling" => cli_styling = true,
             "--tokens" => cli_tokens = true,
             "--json" => cli_json = true,
+            "--min-severity" => {
+                cli_min_severity = args.next().and_then(|s| cli_analyze::parse_severity(s))
+            }
+            "--fail-on" => cli_fail_on = args.next().and_then(|s| cli_analyze::parse_severity(s)),
+            "--ignore-code" => {
+                if let Some(code) = args.next() {
+                    cli_ignore_codes.push(code.clone());
+                }
+            }
+            "--baseline" => cli_baseline = args.next().map(PathBuf::from),
+            "--write-baseline" => cli_write_baseline = args.next().map(PathBuf::from),
             other if other.starts_with("--") => {} // --stdio and friends: server mode
             other => cli_path = Some(PathBuf::from(other)),
         }
@@ -173,6 +206,11 @@ async fn main() {
             styling: cli_styling,
             tokens: cli_tokens,
             json: cli_json,
+            min_severity: cli_min_severity,
+            fail_on: cli_fail_on,
+            ignore_codes: cli_ignore_codes,
+            baseline: cli_baseline,
+            write_baseline: cli_write_baseline,
             timeout: std::time::Duration::from_secs(600),
         })
         .await;

@@ -289,6 +289,11 @@ impl ValidationCtx {
             );
         }
 
+        // `# hom-ignore` / `# hom-ignore-next-line` comments drop suppressed
+        // diagnostics on the way out, so every validation route (open buffer,
+        // workspace scan, CLI analyze) sees the same filtered set.
+        crate::validation::suppression::apply_inline_suppressions(content, &mut diagnostics);
+
         diagnostics
     }
 
