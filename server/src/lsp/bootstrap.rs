@@ -512,9 +512,6 @@ pub(crate) async fn initialized(backend: &Backend, _: InitializedParams) {
         .send_notification::<ColorCodesNotification>(color_codes)
         .await;
 
-    // First error.log pass (a no-op when the log is absent or disabled).
-    backend.refresh_error_log().await;
-
     // Collect workspace file paths for rename operations
     // Use the workspace folder(s) — never the CWD, and never the game path
     if !client_roots.is_empty() {

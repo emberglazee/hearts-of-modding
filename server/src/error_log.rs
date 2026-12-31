@@ -438,11 +438,19 @@ impl Backend {
         let mut errors = 0usize;
         let mut warnings = 0usize;
         let mut anchored = 0usize;
+        // Bound the publish volume: a long session's error.log can hold tens of
+        // thousands of anchored lines, and publishing every one floods the
+        // Problems panel (and the client's JSON-RPC buffer). 10k matches the
+        // reference tools' entry cap.
+        const MAX_DIAGNOSTICS: usize = 10_000;
         for entry in &entries {
             total += 1;
             match entry.severity {
                 LogSeverity::Error => errors += 1,
                 LogSeverity::Warning => warnings += 1,
+            }
+            if anchored >= MAX_DIAGNOSTICS {
+                continue;
             }
             let (Some(file), Some(line)) = (entry.file.as_deref(), entry.line) else {
                 continue;
