@@ -14,6 +14,7 @@ pub mod hover_scripted;
 pub mod ideas;
 pub mod ideologies;
 pub mod leader_role_skills;
+pub mod loc_addons;
 pub mod loc_columns;
 pub mod loc_dups;
 pub mod loc_empty;

@@ -1101,7 +1101,7 @@ impl ValidationCtx {
             // translation pipeline, so flagging every `:0` is noise (R4-3).
             let _ = entry;
 
-            let loc_diagnostics = loc_parser::validate_loc_string(
+            let mut loc_diagnostics = loc_parser::validate_loc_string(
                 entry,
                 event_targets,
                 scripted_locs,
@@ -1109,6 +1109,11 @@ impl ValidationCtx {
                 &country_tag_set,
                 &self.scanner_data.characters,
             );
+            if doc_lang_str.eq_ignore_ascii_case("l_english")
+                || doc_lang_str.eq_ignore_ascii_case("english")
+            {
+                loc_diagnostics.extend(loc_parser::validate_loc_spelling(entry));
+            }
             for d in loc_diagnostics {
                 diagnostics.push(Diagnostic {
                     range: mapper.range(&d.range),

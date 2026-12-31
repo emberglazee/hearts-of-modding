@@ -26,6 +26,23 @@ impl Backend {
         let mut has_unit_type_casing_diagnostic = false;
 
         for diagnostic in &params.context.diagnostics {
+            if matches!(
+                diagnostic.code.as_ref(),
+                Some(NumberOrString::String(code))
+                    if code == crate::validation::advanced_validation::MISSING_LOCALIZATION
+            ) {
+                if let Some(key) = diagnostic
+                    .data
+                    .as_ref()
+                    .and_then(|d| d.get("key"))
+                    .and_then(|v| v.as_str())
+                {
+                    if let Some(action) = self.missing_loc_quickfix(&params.text_document.uri, key)
+                    {
+                        actions.push(CodeActionOrCommand::CodeAction(action));
+                    }
+                }
+            }
             if let Some(target_casing) = diagnostic.data.as_ref().and_then(|v| v.as_str()) {
                 let is_casing_fix = match &diagnostic.code {
                     Some(NumberOrString::String(s)) => s == "casing",
@@ -1237,6 +1254,109 @@ impl Backend {
         }
     }
 
+    /// Quick fix for a missing localisation key (HOM005): add the key to
+    /// `localisation/english/zz_hom_generated_l_english.yml`, creating the file
+    /// (BOM + `l_english:` header) when it does not exist yet. Appends when the
+    /// stub already exists, and declines when the key is already defined there.
+    fn missing_loc_quickfix(&self, uri: &Uri, key: &str) -> Option<CodeAction> {
+        let roots = self.client_workspace_roots.load();
+        Self::missing_loc_quickfix_for_roots(&roots, uri, key)
+    }
+
+    fn missing_loc_quickfix_for_roots(
+        roots: &[std::path::PathBuf],
+        uri: &Uri,
+        key: &str,
+    ) -> Option<CodeAction> {
+        let root = crate::utils::map_config::matching_root(roots, uri.as_str())
+            .cloned()
+            .or_else(|| roots.first().cloned())?;
+        let path = root
+            .join("localisation")
+            .join("english")
+            .join("zz_hom_generated_l_english.yml");
+        let target_uri = Uri::from_file_path(&path)?;
+        let entry = format!(" {}:0 \"TODO\"", key);
+        let (document_changes, title) = if let Ok(content) = std::fs::read_to_string(&path) {
+            let needle = format!("{}:", key);
+            if content.lines().any(|l| l.trim_start().starts_with(&needle)) {
+                return None;
+            }
+            let end_line = content.lines().count() as u32;
+            let new_text = if content.ends_with('\n') {
+                format!("{}\n", entry)
+            } else {
+                format!("\n{}\n", entry)
+            };
+            let edit = TextEdit {
+                range: Range {
+                    start: Position {
+                        line: end_line,
+                        character: 0,
+                    },
+                    end: Position {
+                        line: end_line,
+                        character: 0,
+                    },
+                },
+                new_text,
+            };
+            (
+                DocumentChanges::Edits(vec![TextDocumentEdit {
+                    text_document: OptionalVersionedTextDocumentIdentifier {
+                        uri: target_uri,
+                        version: None,
+                    },
+                    edits: vec![OneOf::Left(edit)],
+                }]),
+                format!("Add '{}' to zz_hom_generated_l_english.yml", key),
+            )
+        } else {
+            let content = format!("\u{feff}l_english:\n{}\n", entry);
+            let create = DocumentChangeOperation::Op(ResourceOp::Create(CreateFile {
+                uri: target_uri.clone(),
+                options: Some(CreateFileOptions {
+                    overwrite: Some(false),
+                    ignore_if_exists: Some(false),
+                }),
+                annotation_id: None,
+            }));
+            let edit = DocumentChangeOperation::Edit(TextDocumentEdit {
+                text_document: OptionalVersionedTextDocumentIdentifier {
+                    uri: target_uri,
+                    version: None,
+                },
+                edits: vec![OneOf::Left(TextEdit {
+                    range: Range {
+                        start: Position {
+                            line: 0,
+                            character: 0,
+                        },
+                        end: Position {
+                            line: 0,
+                            character: 0,
+                        },
+                    },
+                    new_text: content,
+                })],
+            });
+            (
+                DocumentChanges::Operations(vec![create, edit]),
+                format!("Create localization file for '{}'", key),
+            )
+        };
+        Some(CodeAction {
+            title,
+            kind: Some(CodeActionKind::QUICKFIX),
+            edit: Some(WorkspaceEdit {
+                changes: None,
+                document_changes: Some(document_changes),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+    }
+
     /// Fold styling `TextEdit`s into a set VS Code will actually apply.
     ///
     /// `WorkspaceEdit.changes` must not contain overlapping ranges — VS Code
@@ -1526,6 +1646,73 @@ mod tests {
                 .expect("quick fix");
             assert_eq!(apply_single_line(line, &edit), expected);
         }
+    }
+
+    #[test]
+    fn missing_loc_quickfix_creates_then_appends() {
+        let root = std::env::temp_dir().join(format!("hom-locfix-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("localisation").join("english")).unwrap();
+        let script_uri =
+            tower_lsp_server::ls_types::Uri::from_file_path(root.join("events/foo.txt")).unwrap();
+        let action = super::Backend::missing_loc_quickfix_for_roots(
+            std::slice::from_ref(&root),
+            &script_uri,
+            "testkey",
+        )
+        .expect("create action");
+        let edit = action.edit.expect("edit");
+        match edit.document_changes.expect("document changes") {
+            tower_lsp_server::ls_types::DocumentChanges::Operations(ops) => {
+                assert_eq!(ops.len(), 2);
+                match &ops[1] {
+                    tower_lsp_server::ls_types::DocumentChangeOperation::Edit(tde) => {
+                        match &tde.edits[0] {
+                            tower_lsp_server::ls_types::OneOf::Left(te) => {
+                                assert!(te.new_text.starts_with('\u{feff}'));
+                                assert!(te.new_text.contains("l_english:"));
+                                assert!(te.new_text.contains(" testkey:0"));
+                            }
+                            _ => panic!("expected TextEdit"),
+                        }
+                    }
+                    _ => panic!("expected edit op"),
+                }
+            }
+            _ => panic!("expected Operations"),
+        }
+        // Write the stub and check the follow-up action appends instead.
+        let stub = root
+            .join("localisation")
+            .join("english")
+            .join("zz_hom_generated_l_english.yml");
+        std::fs::write(&stub, "\u{feff}l_english:\n testkey:0 \"TODO\"\n").unwrap();
+        assert!(
+            super::Backend::missing_loc_quickfix_for_roots(
+                std::slice::from_ref(&root),
+                &script_uri,
+                "testkey"
+            )
+            .is_none()
+        );
+        let action2 = super::Backend::missing_loc_quickfix_for_roots(
+            std::slice::from_ref(&root),
+            &script_uri,
+            "otherkey",
+        )
+        .expect("append action");
+        let edit2 = action2.edit.expect("edit");
+        match edit2.document_changes.expect("changes") {
+            tower_lsp_server::ls_types::DocumentChanges::Edits(eds) => {
+                let te = match &eds[0].edits[0] {
+                    tower_lsp_server::ls_types::OneOf::Left(te) => te,
+                    _ => panic!("expected TextEdit"),
+                };
+                assert!(te.new_text.contains("otherkey:0"));
+            }
+            _ => panic!("expected Edits"),
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

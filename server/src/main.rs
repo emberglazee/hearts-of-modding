@@ -17,6 +17,7 @@ mod validation;
 
 mod backend;
 mod cli_analyze;
+mod cli_loc;
 mod config;
 mod diagnostic_codes;
 mod document;
@@ -93,6 +94,47 @@ async fn main() {
     // Static analysis: `hom-lsp analyze <file>` (the bare `<file>` form is the
     // same thing). No transport, no client, one process.
     let args: Vec<String> = std::env::args().collect();
+    // Localisation workflow subcommands: loc-report / loc-sync.
+    if let Some(cmd) = args.get(1).map(String::as_str) {
+        if cmd == "loc-report" {
+            let mut root: Option<PathBuf> = None;
+            let mut json = false;
+            for a in args.iter().skip(2) {
+                match a.as_str() {
+                    "--json" => json = true,
+                    other => root = Some(PathBuf::from(other)),
+                }
+            }
+            let Some(root) = root else {
+                eprintln!("usage: hom-lsp loc-report <mod-root> [--json]");
+                std::process::exit(2);
+            };
+            std::process::exit(cli_loc::loc_report(&root, json));
+        }
+        if cmd == "loc-sync" {
+            let mut root: Option<PathBuf> = None;
+            let mut lang: Option<String> = None;
+            let mut dry_run = false;
+            for a in args.iter().skip(2) {
+                match a.as_str() {
+                    "--dry-run" => dry_run = true,
+                    other if other.starts_with("--") => {}
+                    other => {
+                        if root.is_none() {
+                            root = Some(PathBuf::from(other));
+                        } else if lang.is_none() {
+                            lang = Some(other.to_string());
+                        }
+                    }
+                }
+            }
+            let (Some(root), Some(lang)) = (root, lang) else {
+                eprintln!("usage: hom-lsp loc-sync <mod-root> <lang> [--dry-run]");
+                std::process::exit(2);
+            };
+            std::process::exit(cli_loc::loc_sync(&root, &lang, dry_run));
+        }
+    }
     let mut cli_path: Option<PathBuf> = None;
     let mut cli_game: Option<PathBuf> = None;
     let mut cli_discover_game = true;

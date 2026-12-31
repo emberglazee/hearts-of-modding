@@ -153,6 +153,7 @@ impl ValidationRule for LocalizationRule {
                                     .to_string(),
                             )),
                             source: Some("Hearts of Modding".to_string()),
+                            data: Some(serde_json::json!({ "key": val })),
                             ..Default::default()
                         });
                     }

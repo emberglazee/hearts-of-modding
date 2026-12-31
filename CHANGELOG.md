@@ -39,6 +39,10 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Mod descriptors are now validated.** Unknown keys, missing `name` / `supported_version` (and `path` in a launcher `.mod`), a malformed `supported_version`, duplicate `replace_path` entries and a duplicate scalar key report HOM7001 to HOM7006. `.mod` files are now recognised by the extension too.
 
+- **Localisation strings are now checked for an unbalanced `$`, placeholder text and common misspellings.** A localisation file whose name does not end with `_l_<lang>.yml` for its language folder is also reported. The spelling hints run on English files only, and a missing localisation key now offers a quick fix that adds the key to `localisation/english/zz_hom_generated_l_english.yml`.
+
+- **New commands `hom-lsp loc-report` and `hom-lsp loc-sync`.** `loc-report` prints each language's coverage against the English keys (text or `--json`); `loc-sync` writes the missing keys into `localisation/<lang>/zz_sync_l_<lang>.yml` with the English text as placeholder (BOM included, `--dry-run` to preview), and will not overwrite a file it did not generate.
+
 ### 🩹 Fixed
 
 - **Hovering a sprite no longer repeats its definition location.** Hover tooltips show definition locations as workspace-relative `path:line` links like the document link tooltips, and the sprite hover leaves the location to the link tooltip instead of printing it twice.

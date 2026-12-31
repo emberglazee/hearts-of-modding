@@ -122,6 +122,56 @@ pub fn validate_loc_string(
 ) -> Vec<LocDiagnostic> {
     let mut diagnostics = Vec::new();
 
+    // 0. Unbalanced `$`: the game reads `$KEY$` as a nested loc key. An odd
+    // count leaves the remainder of the string as raw key text.
+    {
+        let mut pending: Option<usize> = None;
+        for (i, c) in entry.value.char_indices() {
+            if c == '$' {
+                pending = if pending.is_some() { None } else { Some(i) };
+            }
+        }
+        if let Some(pos) = pending {
+            diagnostics.push(LocDiagnostic {
+                range: Range {
+                    start_line: entry.range.start_line,
+                    start_col: entry.value_start_col + pos as u32,
+                    end_line: entry.range.start_line,
+                    end_col: entry.value_start_col + pos as u32 + 1,
+                },
+                message: "Unbalanced '$': placeholders must be written as $KEY$.".to_string(),
+                severity: DiagnosticSeverity::Warning,
+                code: Some("unbalanced_placeholder".to_string()),
+                related_information: Vec::new(),
+                tags: Vec::new(),
+            });
+        }
+    }
+
+    // 0b. Placeholder text left in a string.
+    {
+        let trimmed = entry.value.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "todo" | "fixme" | "tbd" | "wip" | "placeholder"
+        ) {
+            diagnostics.push(LocDiagnostic {
+                range: Range {
+                    start_line: entry.range.start_line,
+                    start_col: entry.value_start_col,
+                    end_line: entry.range.start_line,
+                    end_col: entry.value_start_col + trimmed.len() as u32,
+                },
+                message: format!("Placeholder text '{trimmed}' left in a localisation string."),
+                severity: DiagnosticSeverity::Hint,
+                code: Some("placeholder_loc_value".to_string()),
+                related_information: Vec::new(),
+                tags: Vec::new(),
+            });
+        }
+    }
+
     let loc_commands = [
         "GetName",
         "GetNameDef",
@@ -581,6 +631,104 @@ pub fn validate_loc_string(
     diagnostics
 }
 
+/// Spelling check for an English localisation value: flags curated common
+/// misspellings. Returns at most one diagnostic per distinct misspelt word.
+pub fn validate_loc_spelling(entry: &LocEntry) -> Vec<LocDiagnostic> {
+    let mut diagnostics = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut start: Option<usize> = None;
+    for (i, c) in entry
+        .value
+        .char_indices()
+        .chain(std::iter::once((entry.value.len(), ' ')))
+    {
+        if c.is_ascii_alphabetic() {
+            if start.is_none() {
+                start = Some(i);
+            }
+        } else if let Some(s) = start.take() {
+            let word = &entry.value[s..i];
+            if word.len() >= 3 {
+                if let Some(fix) = crate::parser::loc_spelling::correction(word) {
+                    if seen.insert(word.to_ascii_lowercase()) {
+                        diagnostics.push(LocDiagnostic {
+                            range: Range {
+                                start_line: entry.range.start_line,
+                                start_col: entry.value_start_col + s as u32,
+                                end_line: entry.range.start_line,
+                                end_col: entry.value_start_col + i as u32,
+                            },
+                            message: format!(
+                                "Possible misspelling '{word}': did you mean '{fix}'?"
+                            ),
+                            severity: DiagnosticSeverity::Hint,
+                            code: Some("loc_spelling".to_string()),
+                            related_information: Vec::new(),
+                            tags: Vec::new(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    diagnostics
+}
+
+/// Localisation file name vs its language folder: a file inside
+/// `localisation/<lang>/` should end with `_l_<lang>.yml`.
+pub fn validate_loc_file_name(path: &str) -> Vec<LocDiagnostic> {
+    let mut diagnostics = Vec::new();
+    let norm = path.replace('\\', "/");
+    let lower = norm.to_ascii_lowercase();
+    let (pos, prefix_len) = match (lower.find("/localisation/"), lower.find("/localization/")) {
+        (Some(p), _) => (p, "/localisation/".len()),
+        (None, Some(p)) => (p, "/localization/".len()),
+        _ => return diagnostics,
+    };
+    let after = &norm[pos + prefix_len..];
+    let Some(slash) = after.find('/') else {
+        return diagnostics;
+    };
+    let folder = &after[..slash];
+    let file = after.rsplit('/').next().unwrap_or("").to_string();
+    if !file.to_ascii_lowercase().ends_with(".yml") {
+        return diagnostics;
+    }
+    let expected_header = format!("l_{}", folder.to_ascii_lowercase());
+    if !VALID_LOC_LANGUAGES
+        .iter()
+        .any(|l| l.eq_ignore_ascii_case(&expected_header))
+    {
+        return diagnostics;
+    }
+    let suffix = format!("_l_{}.yml", folder.to_ascii_lowercase());
+    if !file.to_ascii_lowercase().ends_with(&suffix) {
+        let message = if file.to_ascii_lowercase().contains("_l_") {
+            format!(
+                "'{file}' is in localisation/{folder}/ but its name ends with a different language suffix. Rename it to end with '{suffix}'."
+            )
+        } else {
+            format!(
+                "'{file}' is in localisation/{folder}/ but its name does not end with '{suffix}'."
+            )
+        };
+        diagnostics.push(LocDiagnostic {
+            range: Range {
+                start_line: 0,
+                start_col: 0,
+                end_line: 0,
+                end_col: file.len().min(40) as u32,
+            },
+            message,
+            severity: DiagnosticSeverity::Warning,
+            code: Some("language_folder_mismatch".to_string()),
+            related_information: Vec::new(),
+            tags: Vec::new(),
+        });
+    }
+    diagnostics
+}
+
 pub fn check_unnecessary_version(entry: &LocEntry) -> Option<LocDiagnostic> {
     // Only check if this entry has a version number
     if let (Some(version), Some(version_range)) = (&entry.version, &entry.version_range) {
@@ -711,7 +859,8 @@ pub fn parse_loc_file(
     Option<String>,
 ) {
     let mut map: HashMap<InternedStr, LocEntry> = HashMap::new();
-    let diagnostics = validate_loc_file_structure(input);
+    let mut diagnostics = validate_loc_file_structure(input);
+    diagnostics.extend(validate_loc_file_name(path));
 
     let input_clean = input.strip_prefix('\u{feff}').unwrap_or(input);
     let span = Span::new(input_clean);
