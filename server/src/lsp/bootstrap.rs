@@ -113,6 +113,12 @@ pub(crate) async fn initialize(
         {
             backend.config.set_inlay_hint_translation_reference(enabled);
         }
+        if let Some(enabled) = options
+            .get("scriptFormattingEnabled")
+            .and_then(|v| v.as_bool())
+        {
+            backend.config.set_script_formatting_enabled(enabled);
+        }
         if let Some(dep_paths) = options.get("dependencyModPaths").and_then(|v| v.as_array()) {
             let mut paths = Vec::new();
             for val in dep_paths {

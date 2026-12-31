@@ -40,6 +40,7 @@ pub(crate) struct Config {
     inlay_hint_missing_localization_field: AtomicBool,
     inlay_hint_constant_values_field: AtomicBool,
     inlay_hint_translation_reference_field: AtomicBool,
+    script_formatting_enabled_field: AtomicBool,
     log_level_field: AtomicU8,
     game_path_field: Arc<arc_swap::ArcSwap<Option<String>>>,
     dependency_mod_paths_field: Arc<arc_swap::ArcSwap<Vec<String>>>,
@@ -60,6 +61,7 @@ impl Config {
             inlay_hint_missing_localization_field: AtomicBool::new(true),
             inlay_hint_constant_values_field: AtomicBool::new(true),
             inlay_hint_translation_reference_field: AtomicBool::new(true),
+            script_formatting_enabled_field: AtomicBool::new(false),
             log_level_field: AtomicU8::new(2), // default: INFO
             game_path_field: Arc::new(arc_swap::ArcSwap::from_pointee(None)),
             dependency_mod_paths_field: Arc::new(arc_swap::ArcSwap::from_pointee(Vec::new())),
@@ -151,6 +153,15 @@ impl Config {
 
     pub fn set_inlay_hint_translation_reference(&self, value: bool) {
         self.inlay_hint_translation_reference_field
+            .store(value, Ordering::Relaxed);
+    }
+
+    pub fn script_formatting_enabled(&self) -> bool {
+        self.script_formatting_enabled_field.load(Ordering::Relaxed)
+    }
+
+    pub fn set_script_formatting_enabled(&self, value: bool) {
+        self.script_formatting_enabled_field
             .store(value, Ordering::Relaxed);
     }
 

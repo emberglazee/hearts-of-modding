@@ -707,6 +707,20 @@ export async function activate(context: ExtensionContext) {
                 }
             })
         }
+        if (e.affectsConfiguration('hoi4.formatting.script.enabled')) {
+            const newValue = workspace.getConfiguration('hoi4.formatting.script').get('enabled')
+            client.sendNotification('workspace/didChangeConfiguration', {
+                settings: {
+                    hoi4: {
+                        formatting: {
+                            script: {
+                                enabled: newValue
+                            }
+                        }
+                    }
+                }
+            })
+        }
         if (e.affectsConfiguration('hoi4.inlayHints')) {
             // The server reads these nested under `hoi4.inlayHints` and asks
             // the client to refresh inlay hints after applying them.
@@ -889,7 +903,8 @@ async function startServerInner(context: ExtensionContext, statusBarItem: Status
             inlayHintsLocalizationPreviews: workspace.getConfiguration('hoi4.inlayHints').get('localizationPreviews'),
             inlayHintsMissingLocalization: workspace.getConfiguration('hoi4.inlayHints').get('missingLocalization'),
             inlayHintsConstantValues: workspace.getConfiguration('hoi4.inlayHints').get('constantValues'),
-            inlayHintsTranslationReference: workspace.getConfiguration('hoi4.inlayHints').get('translationReference')
+            inlayHintsTranslationReference: workspace.getConfiguration('hoi4.inlayHints').get('translationReference'),
+            scriptFormattingEnabled: workspace.getConfiguration('hoi4.formatting.script').get('enabled')
         }
     }
 

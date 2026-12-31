@@ -368,6 +368,29 @@ impl LanguageServer for Backend {
                     range: full_range,
                     new_text: formatted,
                 }]));
+            } else if uri.ends_with(".txt")
+                && self.config.script_formatting_enabled()
+                && !crate::document::is_line_data_uri(&uri, &self.map_config_for_uri(&uri))
+            {
+                if let Some(formatted) = crate::parser::script_formatter::format_script(&content) {
+                    if formatted != **content {
+                        let full_range = Range {
+                            start: Position {
+                                line: 0,
+                                character: 0,
+                            },
+                            end: Position {
+                                line: content.lines().count() as u32,
+                                character: content.lines().last().unwrap_or("").len() as u32,
+                            },
+                        };
+                        return Ok(Some(vec![TextEdit {
+                            range: full_range,
+                            new_text: formatted,
+                        }]));
+                    }
+                }
+                return Ok(None);
             }
         }
         Ok(None)

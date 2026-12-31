@@ -82,6 +82,17 @@ pub(crate) async fn did_change_configuration(
                     .config
                     .set_log_level(crate::log_level::LogLevel::from_setting(level_str));
             }
+            if let Some(formatting) = hoi4.get("formatting").and_then(|v| v.as_object()) {
+                if let Some(enabled) = formatting
+                    .get("script")
+                    .and_then(|v| v.as_object())
+                    .and_then(|v| v.get("enabled"))
+                    .and_then(|v| v.as_bool())
+                {
+                    backend.config.set_script_formatting_enabled(enabled);
+                    let _sf = backend.config.script_formatting_enabled();
+                }
+            }
             if let Some(inlay) = hoi4.get("inlayHints").and_then(|v| v.as_object()) {
                 // Per-provider inlay hint toggles. The payload nests under
                 // `hoi4.inlayHints`, matching the client arm; follow it

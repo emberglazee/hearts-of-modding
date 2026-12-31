@@ -35,6 +35,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Operation definitions, phases and tokens now highlight and hover.** Hovering an operation lists its duration, operatives, network strength, risk chance, phases and tokens, and hovering a phase or token shows where it is defined.
 
+- **Script files can now be formatted with Format Document.** Turn on `hoi4.formatting.script.enabled` to indent with tabs, put single spaces around operators, collapse repeated blank lines and end the file with one newline. Comments, strings and values are never changed, and a file with parse errors is left alone.
+
 ### 🩹 Fixed
 
 - **Hovering a sprite no longer repeats its definition location.** Hover tooltips show definition locations as workspace-relative `path:line` links like the document link tooltips, and the sprite hover leaves the location to the link tooltip instead of printing it twice.
