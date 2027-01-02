@@ -5,7 +5,12 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 | ℹ️ | If the last version here is not released yet, it's still in development. |
 |----|:-------------------------------------------------------------------------|
 
-## [v0.36.0] - 2026-12-18
+| ℹ️ | All release dates are provided in the UTC+03:00 (MSK) time zone. |
+|----|:-----------------------------------------------------------------|
+
+## [v1.0.0] - 2027-01-02
+
+> happy late new year!
 
 ### ✨ Added
 
@@ -42,6 +47,7 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 - **Localisation strings are now checked for an unbalanced `$`, placeholder text and common misspellings.** A localisation file whose name does not end with `_l_<lang>.yml` for its language folder is also reported. The spelling hints run on English files only, and a missing localisation key now offers a quick fix that adds the key to `localisation/english/zz_hom_generated_l_english.yml`.
 
 - **New commands `hom-lsp loc-report` and `hom-lsp loc-sync`.** `loc-report` prints each language's coverage against the English keys (text or `--json`); `loc-sync` writes the missing keys into `localisation/<lang>/zz_sync_l_<lang>.yml` with the English text as placeholder (BOM included, `--dry-run` to preview), and will not overwrite a file it did not generate.
+
 - **Inline suppression with `# hom-ignore` comments.** Put `# hom-ignore HOMxxxx` on a line, or `# hom-ignore-next-line HOMxxxx` on the line above, to hide the listed diagnostics there. A bare `# hom-ignore` hides every diagnostic on its line. Diagnostics with no code (styling, localization text) are hidden by specifying no codes.
 
 - **Diagnostics can be explained from the editor or the command line.** A diagnostic now offers an `Explain HOMxxx` code action that shows the code's meaning, and `hom-lsp explain HOMxxx` prints the same description.
