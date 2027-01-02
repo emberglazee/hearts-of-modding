@@ -6,9 +6,9 @@ use crate::validation::advanced_validation::{
     STRAY_BRACE,
 };
 use nom::{
-    IResult, Parser,
+    IResult, Input, Parser,
     branch::alt,
-    bytes::complete::{tag, take, take_while, take_while1},
+    bytes::complete::{tag, take_while, take_while1},
     character::complete::{anychar, char, multispace0},
     combinator::{map, opt, peek, recognize},
     multi::many0,
@@ -317,6 +317,26 @@ fn parse_value(input: Span) -> IResult<Span, ast::NodeedValue> {
     .parse(input)
 }
 
+/// Advance a span by a raw BYTE count computed from its own fragment
+/// (`len()`, `find()`, byte scans), keeping nom_locate's line/column
+/// bookkeeping.
+///
+/// Do NOT do this with `nom::bytes::complete::take(n)`: nom 8 routes the
+/// count through `Input::slice_index`, which counts `Input::Item`s — CHARS
+/// for `&str`. A byte offset larger than the char count fails with
+/// `ErrorKind::Eof` (one `ã` in a comment is enough), and a smaller one
+/// overshoots into the following input. `Input::take_from` is a byte index
+/// for `&str` — the same slice `&fragment[n..]` would give, but with the
+/// LocatedSpan offset/line advanced correctly instead of reset.
+pub(crate) fn advance_bytes(span: Span, byte_count: usize) -> Span {
+    let len = span.fragment().len();
+    debug_assert!(
+        byte_count <= len,
+        "advance_bytes past end: {byte_count} > {len}"
+    );
+    span.take_from(byte_count.min(len))
+}
+
 fn parse_block(input: Span) -> IResult<Span, (Vec<ast::Entry>, Range)> {
     let (input, start) = preceded(skip_ws_comments, recognize(char('{'))).parse(input)?;
     // Comma-separated lists: HOI4 allows commas between block entries (e.g.
@@ -342,8 +362,7 @@ fn parse_block(input: Span) -> IResult<Span, (Vec<ast::Entry>, Range)> {
             Ok((remaining, (entries, range)))
         }
         Err(nom::Err::Error(_)) if only_closing_braces_until_eof(input) => {
-            let advance = input.fragment().len();
-            let (remaining, _) = take::<_, _, nom::error::Error<Span>>(advance)(input)?;
+            let remaining = advance_bytes(input, input.fragment().len());
             let range = Range {
                 start_line: start.location_line() - 1,
                 start_col: start.get_column() as u32 - 1,
@@ -822,13 +841,9 @@ pub fn parse_script(input: &str) -> (ast::Script, Vec<(String, Range)>) {
                 // &source[bad_start..] to land inside multi-byte characters.
                 if has_any_brace {
                     if let Some(advance) = find_resync_point(span, 0) {
-                        if let Ok((remaining, _)) =
-                            take::<_, _, nom::error::Error<Span>>(advance)(span)
-                        {
-                            stray_braces.push(to_error_range(span));
-                            span = remaining;
-                            continue; // resync succeeded — silent recovery
-                        }
+                        stray_braces.push(to_error_range(span));
+                        span = advance_bytes(span, advance);
+                        continue; // resync succeeded — silent recovery
                     }
                 }
 
@@ -852,12 +867,7 @@ pub fn parse_script(input: &str) -> (ast::Script, Vec<(String, Range)>) {
 
                 // Brace-resync failed — try line-skip as last resort
                 if let Some(pos) = span.fragment().find('\n') {
-                    if let Ok((remaining, _)) = take::<_, _, nom::error::Error<Span>>(pos + 1)(span)
-                    {
-                        span = remaining;
-                    } else {
-                        break;
-                    }
+                    span = advance_bytes(span, pos + 1);
                 } else {
                     break;
                 }
@@ -1858,6 +1868,80 @@ mod tests {
         assert!(errors[0].0.contains("HOM6000"));
         assert!(script.closed_by_eof);
         assert_eq!(script.entries.len(), 1);
+    }
+
+    #[test]
+    fn test_implicit_close_non_ascii_comment_at_eof() {
+        // The implicit-close advance is a BYTE offset computed with `len()`,
+        // while nom's `take(n)` counts chars for `&str`. A multi-byte
+        // character anywhere in the trailing comments made the consumption
+        // fail, so the block parse failed and cascaded into HOM001 on the
+        // assignments above it.
+        let input = "test_block = {\n    key = value\n    # divisão de montanha\n";
+        let (script, errors) = parse_script(input);
+        assert_eq!(errors.len(), 1, "only HOM6000 expected, got {errors:?}");
+        assert!(errors[0].0.contains("HOM6000"));
+        assert!(script.closed_by_eof);
+        assert_eq!(script.entries.len(), 1);
+    }
+
+    #[test]
+    fn test_implicit_close_structural_break_with_non_ascii_comment_still_errors() {
+        // Transparency control: a real structural break after the gap must
+        // still be reported, multi-byte comment or not.
+        let input = "test_block = {\n    key = value\n    # divisão\n    )\n";
+        let (_script, errors) = parse_script(input);
+        assert!(
+            errors
+                .iter()
+                .any(|(msg, _)| msg.starts_with("Parsing error")),
+            "structural break must still report a parse error, got {errors:?}"
+        );
+    }
+
+    #[test]
+    fn test_stray_brace_recovery_non_ascii_in_skipped_region() {
+        // Brace-resync advances past `= "Legião ããã" }` by a byte offset that
+        // is larger than the skipped region's char count. The stray `}` must
+        // be consumed exactly once and parsing must resume at `next = 1`.
+        let input = "= \"Legião ããã\" }\nnext = 1\n";
+        let (script, errors) = parse_script(input);
+        assert!(
+            !errors
+                .iter()
+                .any(|(msg, _)| msg.starts_with("Parsing error")),
+            "stray-brace resync must stay silent, got {errors:?}"
+        );
+        assert!(errors.iter().any(|(msg, _)| msg.contains("HOM6001")));
+        assert!(
+            script.entries.iter().any(|e| matches!(
+                e,
+                ast::Entry::Assignment(a) if a.key_text(&script.source) == "next"
+            )),
+            "entry after the stray brace must survive, got {errors:?}"
+        );
+    }
+
+    #[test]
+    fn test_line_skip_recovery_non_ascii_bad_line_keeps_next_entry() {
+        // No braces in the file, so the resync pass is skipped and the bad
+        // line is dropped by the line-skip fallback, whose offset is a byte
+        // index as well. `next = 1` must survive intact.
+        let input = "= \"Legião ããã\"\nnext = 1\n";
+        let (script, errors) = parse_script(input);
+        assert_eq!(
+            errors.len(),
+            1,
+            "one parse error for the bad line: {errors:?}"
+        );
+        assert!(errors[0].0.starts_with("Parsing error"));
+        assert!(
+            script.entries.iter().any(|e| matches!(
+                e,
+                ast::Entry::Assignment(a) if a.key_text(&script.source) == "next"
+            )),
+            "entry after the bad line must survive, got {errors:?}"
+        );
     }
 
     #[test]

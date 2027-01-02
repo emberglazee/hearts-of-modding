@@ -1,6 +1,7 @@
 use crate::data::interner::InternedStr;
 use crate::data::layered_value::LayeredValue;
 use crate::parser::ast::{DiagnosticSeverity, Range};
+use crate::parser::parser::advance_bytes;
 use dashmap::DashMap;
 use nom::{
     IResult, Parser,
@@ -900,16 +901,7 @@ pub fn parse_loc_file(
             break;
         }
 
-        match nom::bytes::complete::take::<usize, Span, nom::error::Error<Span>>(advance)
-            .parse(current)
-        {
-            Ok((rem, _)) => {
-                current = rem;
-            }
-            _ => {
-                break;
-            }
-        }
+        current = advance_bytes(current, advance);
     }
 
     if !header_found {

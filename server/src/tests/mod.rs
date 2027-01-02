@@ -20,6 +20,7 @@ pub mod loc_dups;
 pub mod loc_empty;
 pub mod loc_escapes;
 pub mod loc_format;
+pub mod loc_header;
 pub mod loc_version;
 pub mod map_crossfile;
 pub mod modifier_usage;

@@ -76,6 +76,8 @@ All changes to the **Hearts of Modding** extension will be documented in this fi
 
 - **Changing `hoi4.validator.ignoreFiles` or `hoi4.validator.ignoreLocalization` while the editor is open now behaves like startup.** A pattern with literal parentheses, brackets or braces, such as `event (copy)`, could stop ignoring its file after a live settings change until the extension reloaded.
 
+- **A file whose last block is missing its closing brace no longer reports false HOM001 errors when the comments after it contain accented or non-ASCII characters.** The same fault could drop characters from the entry after an error line or a stray `}`, and could make a localisation file with a non-ASCII comment line before its header parse as empty.
+
 ## [v0.35.0] - 2026-12-14
 
 ### ✨ Added
